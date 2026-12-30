@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overdue premium agent</title><style>
+:root{color-scheme:light dark;--bg:#f5f6f4;--card:#fff;--ink:#1c2421;--soft:#5d6964;--line:#d9dedb;--me:#1f5f4a;--metext:#fff;--ok:#1f7a4d;--no:#a4501a}
+@media(prefers-color-scheme:dark){:root{--bg:#141816;--card:#1d2320;--ink:#e8edea;--soft:#9ba8a2;--line:#333c38;--me:#2f7d63;--ok:#6fd0a0;--no:#eba26d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:20px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px}
+h1{font-size:20px;margin:0}h2{font-size:14px;margin:18px 0 6px}h2:first-child{margin-top:0}p{margin:4px 0;color:var(--soft)}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+#log{height:52vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.m{max-width:82%;padding:8px 12px;border-radius:12px;border:1px solid var(--line);overflow-wrap:anywhere}
+.me{align-self:flex-end;background:var(--me);color:var(--metext);border:0}.note{align-self:center;color:var(--no);border:0;font-size:13px}
+form{display:flex;gap:8px}input{flex:1;min-width:0}input,button{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{cursor:pointer}button.go{background:var(--me);color:var(--metext);border:0}:disabled{opacity:.5;cursor:default}
+ol{list-style:none;display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0}li{padding:2px 9px;border:1px solid var(--line);border-radius:99px;font-size:13px;color:var(--soft)}li.on{background:var(--me);color:var(--metext);border-color:var(--me)}
+.row{display:flex;gap:8px;margin-top:8px}dl{margin:0;font-size:13px;overflow-wrap:anywhere}dt{color:var(--soft)}dd{margin:0 0 6px}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}</style></head><body><main>
+<section><h1>Overdue premium agent</h1><p>Practice call with made-up data. You play the customer, and the agent speaks first.</p>
+<div id="log" aria-live="polite"></div>
+<form id="f"><input id="w" aria-label="What you say" placeholder="Type what the customer says" autocomplete="off" maxlength="1000"><button class="go" id="send">Say</button></form>
+<div class="row"><button id="new">New call</button><button id="hang">Hang up</button></div></section>
+<section><h2>You are</h2><p>Asha Rao, born 14 May 1990. You owe ₹12,500, due 16 January 2027. The last date to pay is 15 February. Pretend today is Friday, 5 February 2027.</p>
+<h2>Call step</h2><ol id="steps"></ol>
+<h2>Identity</h2><div id="ver"></div>
+<h2>What the AI understood</h2><dl id="und"></dl>
+<h2>Saved in the database</h2><dl id="sav"></dl></section></main><script>
+const $=i=>document.getElementById(i),steps=["introduce","verify","explain","ask_why","agree","confirm","close","ended"];
+const label=s=>s.replaceAll("_"," ");let busy=false,over=true;
+function add(cls,t){const d=document.createElement("div");d.className="m "+cls;d.textContent=t;$("log").append(d);$("log").scrollTop=1e9}
+function list(el,pairs){el.replaceChildren(...pairs.flatMap(([a,b])=>{const t=document.createElement("dt"),d=document.createElement("dd");t.textContent=a;d.textContent=b;return[t,d]}))}
+const flat=o=>Object.entries(o).filter(([,v])=>v!==null&&v!=="").map(([k,v])=>label(k)+": "+(v===true?"yes":v===false?"no":label(String(v)))).join("; ");
+function lock(){for(const i of["w","send","hang"])$(i).disabled=busy||over;$("new").disabled=busy}
+function show(s){over=s.ended;if(s.reply)add("",s.reply);if(s.note)add("note",s.note);
+$("steps").replaceChildren(...steps.map(x=>{const l=document.createElement("li");l.textContent=label(x);if(x===s.step)l.className="on";return l}));
+$("ver").textContent=s.verified?"Confirmed. The amount and dates are unlocked.":"Not confirmed. The amount and dates are locked.";$("ver").style.color=s.verified?"var(--ok)":"var(--no)";
+if(s.understood)list($("und"),[...s.understood.map((u,i)=>["Meaning "+(i+1),flat(u)]),["Model",s.model+", "+s.seconds+" s"]]);
+list($("sav"),Object.entries(s.saved).flatMap(([k,r])=>r.map(x=>[k,flat(x)])));if(s.ended)add("note","Call ended")}
+async function post(path,body={}){busy=true;lock();try{const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(!r.ok)throw 0;show(await r.json())}catch{add("note","Something went wrong. Check the Terminal window is still running.")}busy=false;lock();if(!over)$("w").focus()}
+$("f").onsubmit=e=>{e.preventDefault();const t=$("w").value.trim();if(!t||busy)return;add("me",t);$("w").value="";post("/say",{words:t})};
+$("new").onclick=()=>{$("log").replaceChildren();$("und").replaceChildren();post("/new")};$("hang").onclick=()=>post("/hangup");$("new").onclick();
+</script></body></html>

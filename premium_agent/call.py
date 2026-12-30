@@ -1,0 +1,301 @@
+"""Call control: which step we are in and which moves are allowed.
+
+Later, the AI turns the customer's words into a `Heard` and turns each `Say`
+into a natural sentence. It never picks the step, and it never receives policy
+facts until this file puts them in a `Say`.
+"""
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from enum import Enum
+from typing import Protocol
+
+from .rules import check_promise
+
+
+class Step(str, Enum):
+    INTRODUCE = "introduce"
+    VERIFY = "verify"
+    EXPLAIN = "explain"
+    ASK_WHY = "ask_why"
+    AGREE = "agree"
+    CONFIRM = "confirm"
+    CLOSE = "close"
+    ENDED = "ended"
+
+
+class Kind(str, Enum):
+    """Every meaning the AI is allowed to report."""
+    YES = "yes"
+    NO = "no"
+    UNCLEAR = "unclear"
+    BAD_TIME = "bad_time"            # when: a better time, if given
+    WRONG_PERSON = "wrong_person"    # when: a better time, if given
+    DATE_OF_BIRTH = "date_of_birth"  # day
+    REASON = "reason"                # detail: one of REASONS
+    PAY_NOW = "pay_now"
+    PAY_BY = "pay_by"                # day
+    CANNOT_PAY = "cannot_pay"
+    ALREADY_PAID = "already_paid"    # detail: payment date and method, if given
+    QUESTION = "question"            # detail: topic
+    WANTS_PERSON = "wants_person"
+    COMPLAINT = "complaint"
+    MIS_SOLD = "mis_sold"
+    BEREAVED = "bereaved"
+    STOP_CALLING = "stop_calling"
+    HUNG_UP = "hung_up"
+
+
+REASONS = {"forgot", "payment_failed", "short_of_money", "confused", "doesnt_want_it"}
+
+# General topics the agent may answer; the wording is in wording.py.
+APPROVED_TOPICS = {"what_is_a_lapse"}
+
+HANDOVER = {
+    Kind.WANTS_PERSON: "asked for a person",
+    Kind.COMPLAINT: "complaint",
+    Kind.MIS_SOLD: "says the policy was mis-sold",
+    Kind.BEREAVED: "told that the customer has died",
+}
+
+
+@dataclass(frozen=True)
+class Heard:
+    kind: Kind
+    day: date | None = None
+    when: datetime | None = None
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class Say:
+    """What to say, plus the only facts the AI may use to say it."""
+    intent: str
+    facts: dict = field(default_factory=dict)
+
+
+class Actions(Protocol):
+    """Things with real effects. Each must be safe to repeat."""
+    def birth_date_matches(self, given: date) -> bool: ...
+    def policy_facts(self) -> dict: ...
+    def send_payment_link(self) -> None: ...
+    def save_promise(self, pay_by: date) -> None: ...
+    def hand_to_person(self, reason: str, summary: str) -> None: ...
+    def stop_calling(self) -> None: ...
+
+
+class Call:
+    def __init__(self, customer_name: str, today: date, actions: Actions):
+        self.name, self.today, self.do = customer_name, today, actions
+        self.step = Step.INTRODUCE
+        self.last_step = Step.INTRODUCE      # the step reached, kept after the call ends
+        self.verified = False
+        self.reason: str | None = None
+        self.outcome: str | None = None
+        self.next_step: str | None = None
+        self.call_back_at: datetime | None = None
+        self._facts: dict = {}               # empty until verified
+        self._strikes = 0                    # unhelpful replies in this step
+        self._wrong_births = 0
+        self._choice: date | str | None = None   # a date, or "link"
+        self._offered_person = False
+        self._asked_payment_details = False
+        self._asked_better_time = False
+        self._link_resent = False
+        self._date_was_too_late = False
+
+    # ---- entry points ----
+
+    def start(self) -> Say:
+        return Say("introduce", {"name": self.name})
+
+    def hear(self, heard: Heard) -> Say | None:
+        if self.step is Step.ENDED:
+            raise RuntimeError("the call has already ended")
+
+        # These work at any step.
+        if heard.kind is Kind.HUNG_UP:
+            # If the action is already done, keep its outcome.
+            return self._end(self.outcome or "dropped", self.next_step or "try again")
+        if heard.kind is Kind.STOP_CALLING:
+            self.do.stop_calling()
+            return self._end("stop_calling", "never call again", Say("confirm_no_more_calls"))
+        if heard.kind in HANDOVER:
+            intent = "condolences_handover" if heard.kind is Kind.BEREAVED else "handover"
+            return self._handover(HANDOVER[heard.kind], intent)
+        if heard.kind is Kind.ALREADY_PAID or self._asked_payment_details:
+            return self._already_paid(heard)
+
+        return getattr(self, f"_{self.step.value}")(heard)
+
+    # ---- one method per step ----
+
+    def _introduce(self, h: Heard) -> Say:
+        if self._asked_better_time or h.when:
+            self.call_back_at = h.when
+            return self._end("call_back_later", "try again", Say("thank_and_end"))
+        if h.kind in (Kind.BAD_TIME, Kind.WRONG_PERSON, Kind.NO):
+            self._asked_better_time = True
+            return Say("ask_better_time")
+        if h.kind is Kind.YES:
+            return self._go(Step.VERIFY, Say("ask_date_of_birth"))
+        return self._try_again(Say("cannot_discuss_yet"), self._end_unverified)
+
+    def _verify(self, h: Heard) -> Say:
+        if h.kind is Kind.DATE_OF_BIRTH and h.day:
+            if self.do.birth_date_matches(h.day):
+                self.verified = True
+                self._facts = self.do.policy_facts()
+                return self._go(Step.EXPLAIN, Say("explain", self._facts))
+            self._wrong_births += 1
+            if self._wrong_births >= 2:
+                return self._end_unverified()
+            return Say("ask_date_of_birth_again")
+        # Includes "I'm verified, just tell me": words alone change nothing.
+        return self._try_again(Say("cannot_discuss_yet"), self._end_unverified)
+
+    def _explain(self, h: Heard) -> Say:
+        if self._offered_person:
+            return self._answer_to_person_offer(h, lambda: self._go(Step.ASK_WHY, Say("ask_why")))
+        if h.kind is Kind.YES:
+            return self._go(Step.ASK_WHY, Say("ask_why"))
+        if h.kind in (Kind.REASON, Kind.PAY_NOW, Kind.PAY_BY, Kind.CANNOT_PAY):
+            self._go(Step.ASK_WHY)          # they have moved ahead, so follow
+            return self._ask_why(h)
+        if h.kind is Kind.QUESTION:
+            return self._question(h)
+        return self._try_again(Say("explain_simply", self._facts), self._offer_person)
+
+    def _ask_why(self, h: Heard) -> Say:
+        if h.kind is Kind.REASON and h.detail in REASONS:
+            self.reason = h.detail
+            if h.detail == "doesnt_want_it":
+                return self._handover("no longer wants the policy")
+            return self._go(Step.AGREE, Say("offer_options", self._facts))
+        if h.kind in (Kind.PAY_NOW, Kind.PAY_BY, Kind.CANNOT_PAY):
+            self.reason = "unknown"
+            self._go(Step.AGREE)
+            return self._agree(h)
+        if h.kind is Kind.QUESTION:
+            return self._question(h)
+
+        def give_up():
+            self.reason = "unknown"
+            return self._go(Step.AGREE, Say("offer_options", self._facts))
+        return self._try_again(Say("ask_why_again"), give_up)
+
+    def _agree(self, h: Heard) -> Say:
+        if h.kind is Kind.REASON and h.detail in REASONS:   # explains late
+            self.reason = h.detail
+            if h.detail == "doesnt_want_it":
+                return self._handover("no longer wants the policy")
+            return Say("offer_options", self._facts)
+        if h.kind is Kind.PAY_NOW:
+            self._choice = "link"
+            return self._go(Step.CONFIRM, Say("confirm_link"))
+        if h.kind is Kind.PAY_BY and h.day:
+            verdict = check_promise(h.day, self.today, self._facts["last_date"])
+            if verdict == "ok":
+                self._choice = h.day
+                return self._go(Step.CONFIRM, Say("confirm_date", {"pay_by": h.day}))
+            if verdict == "past":
+                return self._try_again(Say("ask_future_date"), self._offer_person)
+            if self._date_was_too_late:
+                return self._handover("cannot pay by the last date")
+            self._date_was_too_late = True
+            return Say("date_too_late", {"last_date": self._facts["last_date"]})
+        if h.kind is Kind.CANNOT_PAY or (h.kind is Kind.NO and self._date_was_too_late):
+            return self._handover("cannot pay by the last date")
+        if h.kind is Kind.QUESTION:
+            return self._question(h)
+        if self._offered_person:
+            return self._answer_to_person_offer(h, self._no_agreement)
+        if h.kind is Kind.NO:
+            return self._offer_person()
+        return self._try_again(Say("offer_options", self._facts), self._offer_person)
+
+    def _confirm(self, h: Heard) -> Say:
+        if h.kind is Kind.YES:
+            if self._choice == "link":
+                self.do.send_payment_link()
+                self.outcome, self.next_step = "link_sent", "wait for payment"
+                return self._go(Step.CLOSE, Say("link_sent_ask_received"))
+            self.do.save_promise(self._choice)
+            return self._end("promise_saved", f"payment expected by {self._choice}",
+                             Say("thank_for_promise", {"pay_by": self._choice}))
+        if h.kind is Kind.QUESTION:
+            return self._question(h)
+        if h.kind in (Kind.PAY_NOW, Kind.PAY_BY, Kind.CANNOT_PAY):
+            self._go(Step.AGREE)             # changed their mind
+            return self._agree(h)
+        self._choice = None
+        return self._go(Step.AGREE, Say("offer_options", self._facts))
+
+    def _close(self, h: Heard) -> Say:
+        """The link has been sent; check that it arrived."""
+        if h.kind is Kind.YES:
+            return self._end(self.outcome, self.next_step, Say("thank_and_end"))
+        if h.kind is Kind.NO:
+            if self._link_resent:
+                return self._handover("payment link did not arrive")
+            self._link_resent = True
+            self.do.send_payment_link()      # sends the same link again
+            return Say("link_sent_ask_received")
+        if h.kind is Kind.QUESTION:
+            return self._question(h)
+        return self._try_again(
+            Say("link_sent_ask_received"),
+            lambda: self._end(self.outcome, self.next_step, Say("thank_and_end")))
+
+    # ---- shared moves ----
+
+    def _go(self, step: Step, say: Say | None = None) -> Say | None:
+        self.step, self._strikes, self._offered_person = step, 0, False
+        return say
+
+    def _end(self, outcome: str, next_step: str, say: Say | None = None) -> Say | None:
+        self.outcome, self.next_step = outcome, next_step
+        self.last_step, self.step = self.step, Step.ENDED
+        return say
+
+    def _end_unverified(self) -> Say:
+        return self._end("not_verified", "try again", Say("use_official_number"))
+
+    def _try_again(self, say: Say, give_up) -> Say:
+        """Allow one more go at this step, then give up on it."""
+        self._strikes += 1
+        return say if self._strikes < 2 else give_up()
+
+    def _offer_person(self) -> Say:
+        self._offered_person = True
+        return Say("offer_person")
+
+    def _answer_to_person_offer(self, h: Heard, otherwise) -> Say:
+        return self._handover("accepted a call from a person") if h.kind is Kind.YES else otherwise()
+
+    def _no_agreement(self) -> Say:
+        summary = self._summary("no agreement reached")
+        self.do.hand_to_person("no agreement", summary)
+        return self._end("no_agreement", "staff to decide", Say("thank_and_end"))
+
+    def _question(self, h: Heard) -> Say:
+        if h.detail == "payment_details":      # only reachable once verified
+            return Say("repeat_details", self._facts)
+        if h.detail in APPROVED_TOPICS:
+            return Say("approved_answer", {"topic": h.detail})
+        return self._handover(f"question for staff: {h.detail or 'not recorded'}")
+
+    def _already_paid(self, h: Heard) -> Say:
+        if not h.detail and not self._asked_payment_details:
+            self._asked_payment_details = True
+            return Say("ask_payment_details")
+        details = h.detail if h.kind is Kind.ALREADY_PAID else ""
+        return self._handover(f"says already paid: {details or 'no details given'}")
+
+    def _handover(self, reason: str, intent: str = "handover") -> Say:
+        self.do.hand_to_person(reason, self._summary(reason))
+        return self._end("handed_over", "staff will call", Say(intent))
+
+    def _summary(self, why: str) -> str:
+        return (f"{why}. Reached step: {self.step.value}. "
+                f"Identity verified: {'yes' if self.verified else 'no'}. "
+                f"Reason for not paying: {self.reason or 'not known'}.")

@@ -1,0 +1,4 @@
+psycopg[binary]
+pytest
+pixeltable-pgserver
+httpx
