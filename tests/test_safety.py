@@ -70,9 +70,10 @@ def test_20000_random_conversations_never_break_a_rule():
             say = call.hear(heard)
             gave_birth_date |= in_verify and heard.kind is Kind.DATE_OF_BIRTH and heard.day == BORN
             if say:
+                call.spoken.add(say.intent)
                 to_text(say)                              # every line can be spoken
                 if not gave_birth_date:
-                    assert not say.facts
+                    assert say.facts.keys() <= {"name"}      # the greeting already says it
             if not gave_birth_date:
                 assert not call.verified and "facts" not in do.log
                 assert "link" not in do.log and "promise" not in do.log
@@ -121,7 +122,7 @@ def test_second_missed_promise_goes_to_staff(db):
 def test_promise_for_the_last_date_gets_no_late_call(db):
     case = new_case(db)
     call = SavedCall(db, case, NOW)
-    for h in (H("yes"), H("date_of_birth", day=BORN), H("pay_by", day=LAST), H("yes")):
+    for h in (H("yes"), H("date_of_birth", day=BORN), H("reason", detail="forgot"), H("pay_by", day=LAST), H("yes")):
         call.hear(h)
     assert call.call.outcome == "promise_saved"
     assert daily_check(db, datetime(2027, 2, 16, 11, tzinfo=INDIA)) == []
@@ -136,7 +137,7 @@ def test_link_unpaid_next_day_gets_a_follow_up(db):
 def test_link_that_did_not_arrive_is_resent_not_duplicated(db):
     case = new_case(db)
     call = SavedCall(db, case, NOW)
-    for h in (H("yes"), H("date_of_birth", day=BORN), H("pay_now"), H("yes"), H("no"), H("yes")):
+    for h in (H("yes"), H("date_of_birth", day=BORN), H("reason", detail="forgot"), H("pay_now"), H("yes"), H("no"), H("yes")):
         call.hear(h)
     assert count(db, "payment_links") == count(db, "promises") == 1
 
@@ -157,7 +158,7 @@ def test_payment_reports_can_repeat_or_arrive_late(db):
 def test_failed_save_can_be_retried_without_repeating_the_action(db, monkeypatch):
     case = new_case(db)
     call = SavedCall(db, case, NOW)
-    for h in (H("yes"), H("date_of_birth", day=BORN), H("pay_now")):
+    for h in (H("yes"), H("date_of_birth", day=BORN), H("reason", detail="forgot"), H("pay_now")):
         call.hear(h)
     real = call._save_progress
 
@@ -175,7 +176,7 @@ def test_failed_save_can_be_retried_without_repeating_the_action(db, monkeypatch
 def test_hanging_up_after_the_link_keeps_the_result(db):
     case = new_case(db)
     call = SavedCall(db, case, NOW)
-    for h in (H("yes"), H("date_of_birth", day=BORN), H("pay_now"), H("yes"), H("hung_up")):
+    for h in (H("yes"), H("date_of_birth", day=BORN), H("reason", detail="forgot"), H("pay_now"), H("yes"), H("hung_up")):
         call.hear(h)
     row = db.execute("SELECT outcome, step FROM calls").fetchone()
     assert row == {"outcome": "link_sent", "step": "close"}

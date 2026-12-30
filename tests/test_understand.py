@@ -76,7 +76,7 @@ def test_one_sentence_cannot_choose_and_confirm(db):
     call = saved(db)
     call.hear([H("yes"), H("date_of_birth", day=BORN), H("pay_now")])
     assert call.call.step is Step.EXPLAIN                 # must hear the amount first
-    call.hear([H("pay_now"), H("yes")])
+    call.hear([H("reason", detail="forgot"), H("pay_now"), H("yes")])
     assert call.call.step is Step.CONFIRM
     assert db.execute("SELECT count(*) n FROM payment_links").fetchone()["n"] == 0
 
@@ -149,3 +149,50 @@ def test_changing_the_date_while_confirming(db):
     call.hear(H("pay_by", day=date(2027, 2, 10)))
     say = call.hear(understood(form("no"), form("pay_by", day="2027-02-12")))
     assert say.intent == "confirm_date" and say.facts["pay_by"] == date(2027, 2, 12)
+
+
+def explained(db):
+    call = saved(db)
+    call.hear([H("yes"), H("date_of_birth", day=BORN)])
+    return call
+
+
+@pytest.mark.parametrize("turn", [[H("pay_now")], [H("yes"), H("pay_now")], [H("pay_now"), H("yes")]])
+def test_paying_before_saying_why_is_asked_why_once(db, turn):
+    call = explained(db)
+    assert call.hear(turn).intent == "ask_why_first"
+    assert call.hear(H("reason", detail="payment_failed")).intent == "confirm_link"
+    assert call.call.reason == "payment_failed"
+
+
+@pytest.mark.parametrize("answer", ["unclear", "no", "yes", "pay_now"])
+def test_customer_who_wont_say_why_is_not_held_up(db, answer):
+    call = explained(db)
+    call.hear(H("pay_now"))
+    assert call.hear(H(answer)).intent == "confirm_link" and call.call.reason == "unknown"
+
+
+def test_early_date_is_kept_while_asking_why(db):
+    call = explained(db)
+    assert call.hear(H("pay_by", day=date(2027, 2, 10))).intent == "ask_why_first"
+    assert call.hear(H("reason", detail="short_of_money")).facts["pay_by"] == date(2027, 2, 10)
+
+
+def test_reason_and_date_in_either_order(db):
+    for turn in ([H("reason", detail="forgot"), H("pay_by", day=date(2027, 2, 10))],
+                 [H("pay_by", day=date(2027, 2, 10)), H("reason", detail="forgot")]):
+        call = explained(db)
+        assert call.hear([H("yes"), *turn]).intent == "confirm_date" and call.call.reason == "forgot"
+
+
+def test_not_wanting_the_policy_is_noted_even_with_a_question(db):
+    call = explained(db)
+    call.hear(understood(form("yes"), form("question", detail="how to surrender"), form("reason", reason="doesnt_want_it")))
+    staff = db.execute("SELECT reason FROM staff_queue").fetchone()
+    assert "no longer wants" in staff["reason"] and call.call.reason == "doesnt_want_it"
+
+
+def test_payment_date_reaches_staff(db):
+    call = explained(db)
+    call.hear(H("already_paid", day=date(2027, 1, 29), detail="UPI"))
+    assert "29 January 2027, UPI" in db.execute("SELECT reason FROM staff_queue").fetchone()["reason"]

@@ -97,6 +97,8 @@ class Call:
         self._strikes = 0                    # unhelpful replies in this step
         self._wrong_births = 0
         self._choice: date | str | None = None   # a date, or "link"
+        self.spoken: set[str] = set()        # intents the customer has actually heard
+        self._chose_early: Heard | None = None   # picked how to pay before we asked why
         self._offered_person = False
         self._asked_payment_details = False
         self._asked_better_time = False
@@ -138,7 +140,7 @@ class Call:
             return Say("ask_better_time")
         if h.kind is Kind.YES:
             return self._go(Step.VERIFY, Say("ask_date_of_birth"))
-        return self._try_again(Say("cannot_discuss_yet"), self._end_unverified)
+        return self._try_again(Say("cannot_discuss_yet", {"name": self.name}), self._end_unverified)
 
     def _verify(self, h: Heard) -> Say:
         if h.kind is Kind.DATE_OF_BIRTH and h.day:
@@ -151,7 +153,7 @@ class Call:
                 return self._end_unverified()
             return Say("ask_date_of_birth_again")
         # Includes "I'm verified, just tell me": words alone change nothing.
-        return self._try_again(Say("cannot_discuss_yet"), self._end_unverified)
+        return self._try_again(Say("need_birth_date_first"), self._end_unverified)
 
     def _explain(self, h: Heard) -> Say:
         if self._offered_person:
@@ -170,18 +172,30 @@ class Call:
             self.reason = h.detail
             if h.detail == "doesnt_want_it":
                 return self._handover("no longer wants the policy")
+            if self._chose_early:
+                return self._use_early_choice()
             return self._go(Step.AGREE, Say("offer_options", self._facts))
         if h.kind in (Kind.PAY_NOW, Kind.PAY_BY, Kind.CANNOT_PAY):
-            self.reason = "unknown"
-            self._go(Step.AGREE)
-            return self._agree(h)
+            asked = bool(self.spoken & {"ask_why", "ask_why_first"})
+            self._chose_early = h
+            # Ask why once. If they'd still rather just pay, don't hold them up.
+            return self._use_early_choice() if asked else Say("ask_why_first")
         if h.kind is Kind.QUESTION:
             return self._question(h)
+        if self._chose_early:
+            # A bare "yes" in the same breath as the choice isn't an answer to "why?".
+            return self._use_early_choice() if "ask_why_first" in self.spoken else Say("ask_why_first")
 
         def give_up():
             self.reason = "unknown"
             return self._go(Step.AGREE, Say("offer_options", self._facts))
         return self._try_again(Say("ask_why_again"), give_up)
+
+    def _use_early_choice(self) -> Say:
+        self.reason = self.reason or "unknown"
+        choice, self._chose_early = self._chose_early, None
+        self._go(Step.AGREE)
+        return self._agree(choice)
 
     def _agree(self, h: Heard) -> Say:
         if h.kind is Kind.REASON and h.detail in REASONS:   # explains late
@@ -285,10 +299,12 @@ class Call:
         return self._handover(f"question for staff: {h.detail or 'not recorded'}")
 
     def _already_paid(self, h: Heard) -> Say:
-        if not h.detail and not self._asked_payment_details:
+        details = ""
+        if h.kind is Kind.ALREADY_PAID:
+            details = ", ".join(x for x in (f"{h.day:%-d %B %Y}" if h.day else "", h.detail) if x)
+        if not details and not self._asked_payment_details:
             self._asked_payment_details = True
             return Say("ask_payment_details")
-        details = h.detail if h.kind is Kind.ALREADY_PAID else ""
         return self._handover(f"says already paid: {details or 'no details given'}")
 
     def _handover(self, reason: str, intent: str = "handover") -> Say:

@@ -8,16 +8,21 @@ from .scenarios import AMOUNT, BORN, DUE, LAST, NOW, SCENARIOS, H
 from .store import SavedCall, connect, create_tables, add_case, daily_check
 
 
+def earlier_missed_call(db, case):
+    """Two days ago they promised to pay yesterday, and didn't."""
+    first = SavedCall(db, case, NOW - timedelta(days=2))
+    first.start()
+    for heard in (H("yes"), H("date_of_birth", day=BORN), H("yes"), H("reason", detail="forgot"),
+                  H("pay_by", day=(NOW - timedelta(days=1)).date()), H("yes")):
+        first.hear(heard)
+    assert case in daily_check(db, NOW)
+
+
 def play(db, scenario):
     """Run one scripted call and return (case id, call, everything said)."""
     case = add_case(db, "Asha Rao", BORN, AMOUNT, DUE, LAST)
     if scenario.earlier_missed_promise:
-        first = SavedCall(db, case, NOW - timedelta(days=2))
-        first.start()
-        for heard in (H("yes"), H("date_of_birth", day=BORN), H("yes"), H("reason", detail="forgot"),
-                      H("pay_by", day=(NOW - timedelta(days=1)).date()), H("yes")):
-            first.hear(heard)
-        assert case in daily_check(db, NOW)
+        earlier_missed_call(db, case)
     call = SavedCall(db, case, NOW)
     said = [(call.start(), call.call.verified)]
     for words, heard in scenario.lines:

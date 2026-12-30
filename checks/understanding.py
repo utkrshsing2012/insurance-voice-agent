@@ -1,6 +1,6 @@
 """Ask the real model what these customer phrases mean:  python checks/understanding.py
 
-Uses about 33 requests of the free daily limit. Slows itself to respect the per-minute limit.
+Uses about 36 requests of the free daily limit. Slows itself to respect the per-minute limit.
 """
 import sys
 import time
@@ -58,6 +58,9 @@ CASES = [
     (S.CLOSE, "nothing has come yet", [H("no")]),
     (S.CLOSE, "still waiting for it", [H("no")]),
     (S.CLOSE, "yes just popped up", [H("yes")]),
+    (S.EXPLAIN, "clear, but money is tight, I can only pay on 10 February", [H("reason", detail="short_of_money")]),
+    (S.EXPLAIN, "I don't want this policy anymore, how do I surrender it?", [H("reason", detail="doesnt_want_it")]),
+    (S.EXPLAIN, "but I paid this on 29 January by UPI", [H("already_paid", day=date(2027, 1, 29))]),
     (S.AGREE, "how much was it again?", [H("question", detail="payment_details")]),
 ]
 
