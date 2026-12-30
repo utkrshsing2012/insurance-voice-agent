@@ -78,7 +78,7 @@ SCENARIOS = [
              [("What is this about?", H("question", detail="purpose of call")),
               ("They're not home.", H("wrong_person")),
               ("Try tomorrow at 5 pm.", H("bad_time", when=datetime(2027, 2, 6, 17, 0, tzinfo=INDIA)))],
-             "call_back_later", "open", verified=False, must_say=("ask_better_time",)),
+             "call_back_later", "open", verified=False, must_say=("ask_better_time_for_customer",)),
     Scenario(10, "A relative says the customer has died",
              [("They passed away last month.", H("bereaved"))],
              "handed_over", "with_staff", verified=False, staff_reason="died",

@@ -127,7 +127,8 @@ def understood(*meanings):
 def test_relative_is_asked_for_a_better_time_before_the_call_ends(db):
     for turn in ([form("no"), form("wrong_person")], [form("bad_time"), form("wrong_person")]):
         call = SavedCall(db, add_case(db, "Asha Rao", BORN, AMOUNT, DUE, LAST), NOW)
-        assert call.hear(understood(*turn)).intent == "ask_better_time"
+        say = call.hear(understood(*turn, form("question", detail="what is this about")))
+        assert say.intent.startswith("ask_better_time")
         assert call.call.step is Step.INTRODUCE
 
 
@@ -196,3 +197,27 @@ def test_payment_date_reaches_staff(db):
     call = explained(db)
     call.hear(H("already_paid", day=date(2027, 1, 29), detail="UPI"))
     assert "29 January 2027, UPI" in db.execute("SELECT reason FROM staff_queue").fetchone()["reason"]
+
+
+def test_one_chatty_turn_does_not_use_up_both_tries(db):
+    call = saved(db)
+    say = call.hear(understood(form("yes"), form("bad_time"), form("question", detail="who is calling")))
+    assert say.intent == "need_birth_date_first" and call.call.step is Step.VERIFY
+    assert call.hear([H("unclear"), H("question", detail="amount")]).intent == "need_birth_date_first"
+    assert call.hear(H("unclear")).intent == "use_official_number"
+
+
+def test_busy_but_willing_carries_on(db):
+    turn = {"meanings": [form("bad_time", when="2027-02-05T11:00"), form("yes")]}
+    call = saved(db)
+    assert call.hear(to_heard(turn, NOW)).intent == "ask_date_of_birth"
+    # If they then can't talk after all, ask for a better time.
+    assert call.hear(H("bad_time")).intent == "ask_better_time"
+    call.hear(H("bad_time", when=datetime(2027, 2, 6, 17, tzinfo=INDIA)))
+    assert call.call.outcome == "call_back_later" and call.call.call_back_at.hour == 17
+
+
+def test_daily_limit_is_named():
+    limit = httpx.Response(429, json={"error": {"details": [{"violations": [{"quotaId": "RequestsPerDay-FreeTier"}]}]}})
+    with pytest.raises(ModelUnavailable, match="daily free limit"):
+        ai(lambda r: limit).understand(Step.INTRODUCE, "Hello", "yes", NOW)

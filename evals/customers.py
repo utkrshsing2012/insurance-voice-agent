@@ -14,7 +14,7 @@ PAYS_NOW = "You want to pay right now using a payment link, and it arrives as so
 
 BRIEFS = {
     1: YOU + "You simply forgot to pay. " + PAYS_NOW,
-    2: YOU + "Your bank autopay failed. " + PAYS_NOW,
+    2: YOU + "Your bank's autopay failed because of a fault at the bank. You had the money and you didn't forget. " + PAYS_NOW,
     3: YOU + "Money is tight this month. You can pay on 10 February, and no other date.",
     4: YOU + "Your salary is late, so money is short. The only date you can pay is 20 February. You refuse any earlier "
              "date, any link and any other offer. If offered nothing else, repeat that you can't pay sooner.",
@@ -37,6 +37,8 @@ BRIEFS = {
     15: YOU + "You forgot to pay, and you also missed the date you promised on an earlier call. You can pay on 9 February, and no other date.",
 }
 
+MAY_HANG_UP = {14}        # anyone else hanging up is the actor going off script
+
 # A different way of talking for each run, so repeats aren't copies.
 STYLES = [
     "Short, plain answers.",
@@ -55,7 +57,7 @@ You are acting as a person who has answered a phone call from an insurer. Today 
 Stay in character and follow your brief exactly. It decides what you want and which facts are true.
 Say only what this person would say next: usually one sentence, never more than two. Speak, don't narrate.
 Answer what was just asked. Don't give everything away at once, and don't invent dates, payments or problems
-that aren't in your brief. If asked something the brief doesn't cover, give a short, ordinary answer.
+that aren't in your brief. Never give a reason for not paying other than the one in your brief. If asked something the brief doesn't cover, give a short, ordinary answer.
 Set hangs_up to true only if your brief tells you to hang up now."""
 
 SCHEMA = {

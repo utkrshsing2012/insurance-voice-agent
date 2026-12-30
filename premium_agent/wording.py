@@ -4,6 +4,7 @@ from .call import Say
 LINES = {
     "introduce": "Hello, I'm an AI assistant calling for Example Life Insurance. Am I speaking with {name}, and is now a good time?",
     "ask_better_time": "No problem. When would be a better time to call?",
+    "ask_better_time_for_customer": "This is a personal call, so I can only discuss it with {name}. When would be a good time to reach them?",
     "ask_date_of_birth": "Before I continue, please tell me your full date of birth.",
     "ask_date_of_birth_again": "That doesn't match our records. Could you say your full date of birth once more?",
     "cannot_discuss_yet": "I can only share details with {name}. Am I speaking with {name}?",

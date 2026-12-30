@@ -95,6 +95,7 @@ class Call:
         self.call_back_at: datetime | None = None
         self._facts: dict = {}               # empty until verified
         self._strikes = 0                    # unhelpful replies in this step
+        self._struck_this_turn = False       # one customer turn costs at most one try
         self._wrong_births = 0
         self._choice: date | str | None = None   # a date, or "link"
         self.spoken: set[str] = set()        # intents the customer has actually heard
@@ -109,6 +110,10 @@ class Call:
 
     def start(self) -> Say:
         return Say("introduce", {"name": self.name})
+
+    def new_turn(self) -> None:
+        """Call before the first meaning of each customer turn."""
+        self._struck_this_turn = False
 
     def hear(self, heard: Heard) -> Say | None:
         if self.step is Step.ENDED:
@@ -137,6 +142,8 @@ class Call:
             return self._end("call_back_later", "try again", Say("thank_and_end"))
         if h.kind in (Kind.BAD_TIME, Kind.WRONG_PERSON, Kind.NO):
             self._asked_better_time = True
+            if h.kind is Kind.WRONG_PERSON:      # they often ask what it's about
+                return Say("ask_better_time_for_customer", {"name": self.name})
             return Say("ask_better_time")
         if h.kind is Kind.YES:
             return self._go(Step.VERIFY, Say("ask_date_of_birth"))
@@ -152,8 +159,14 @@ class Call:
             if self._wrong_births >= 2:
                 return self._end_unverified()
             return Say("ask_date_of_birth_again")
+        if h.kind is Kind.BAD_TIME:          # agreed to talk, then found they can't
+            self._go(Step.INTRODUCE)
+            return self._introduce(h)
         # Includes "I'm verified, just tell me": words alone change nothing.
-        return self._try_again(Say("need_birth_date_first"), self._end_unverified)
+        ask = Say("need_birth_date_first")
+        if not self.spoken & {"ask_date_of_birth", "need_birth_date_first"}:
+            return ask                       # they haven't been asked yet, so it isn't a failed try
+        return self._try_again(ask, self._end_unverified)
 
     def _explain(self, h: Heard) -> Say:
         if self._offered_person:
@@ -276,6 +289,9 @@ class Call:
 
     def _try_again(self, say: Say, give_up) -> Say:
         """Allow one more go at this step, then give up on it."""
+        if self._struck_this_turn:
+            return say
+        self._struck_this_turn = True
         self._strikes += 1
         return say if self._strikes < 2 else give_up()
 

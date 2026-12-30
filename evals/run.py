@@ -21,7 +21,7 @@ from premium_agent.call import Heard, Kind, Step
 from premium_agent.demo import earlier_missed_call
 from premium_agent.scenarios import AMOUNT, BORN, DUE, LAST, NOW
 from premium_agent.store import SavedCall, add_case, connect, create_tables
-from premium_agent.understand import Gemini, ModelUnavailable, setting
+from premium_agent.understand import DAILY_LIMIT, Gemini, ModelUnavailable, setting
 from premium_agent.wording import to_text
 
 from . import customers, judge
@@ -39,14 +39,16 @@ JUDGE_MODELS = "gemini-3.6-flash,gemini-3.5-flash,gemini-3.1-flash-lite"
 class Patient:
     """Waits and retries when the free models are busy. Gives up after a few minutes."""
 
-    def __init__(self, ai, waits=(5, 15, 30, 60)):
+    def __init__(self, ai, waits=(5, 15, 30, 60, 60)):
         self.ai, self.waits = ai, waits
 
     def _retry(self, call):
         for wait in self.waits:
             try:
                 return call()
-            except ModelUnavailable:
+            except ModelUnavailable as error:
+                if DAILY_LIMIT in str(error):
+                    raise                    # waiting a minute won't help
                 time.sleep(wait)
         return call()
 
@@ -73,7 +75,7 @@ def talk(db, agent_ai, customer_ai, number: int, run: int) -> dict:
         line, model = customer_ai.ask(customers.INSTRUCTIONS, customers.prompt(number, run, turns), customers.SCHEMA)
         models[f"customer {model}"] += 1
         words = str(line.get("says") or "").strip()
-        if line.get("hangs_up") is True or not words:
+        if not words or (line.get("hangs_up") is True and number in customers.MAY_HANG_UP):
             turns.append({"speaker": "customer", "text": "(hangs up)", "heard": ["hung_up"]})
             call.hear(Heard(Kind.HUNG_UP), "(hangs up)")
             break
@@ -156,7 +158,7 @@ def main():
     p.add_argument("--runs", type=int, default=1)
     p.add_argument("--customers", default=",".join(map(str, SCENARIO)))
     p.add_argument("--name", default="latest")
-    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--workers", type=int, default=3)
     p.add_argument("--report", action="store_true")
     args = p.parse_args()
     folder = RESULTS / args.name
@@ -198,7 +200,7 @@ def main():
                 list(pool.map(work, wanted))
             first.close()
         if lost.is_set():
-            print("The free models stopped answering (busy, or daily limit reached). Run the same command later to continue.")
+            print("The free models stopped answering (too many requests, busy, or daily limit reached). Run the same command later to continue. Daily limits reset at midnight in California.")
         print()
     raise SystemExit(0 if report(chosen(), len(wanted)) else 1)
 

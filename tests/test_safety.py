@@ -62,11 +62,12 @@ def test_20000_random_conversations_never_break_a_rule():
         while call.step is not Step.ENDED:
             turns += 1
             assert turns < 60, "the call never ends"
-            if call.step is Step.VERIFY and rng.random() < 0.5:
+            if call.step is Step.VERIFY and rng.random() < 0.6:
                 heard = H("date_of_birth", day=BORN)
             else:
                 heard = Heard(rng.choice(list(Kind)), day=rng.choice(days), detail=rng.choice(details))
             in_verify = call.step is Step.VERIFY
+            call.new_turn()
             say = call.hear(heard)
             gave_birth_date |= in_verify and heard.kind is Kind.DATE_OF_BIRTH and heard.day == BORN
             if say:

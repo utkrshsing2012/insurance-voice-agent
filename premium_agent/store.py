@@ -13,7 +13,7 @@ from .rules import CaseView, Next, india_date, next_action
 # On entering these steps the customer must hear the agent before answering.
 MUST_HEAR_FIRST = {Step.EXPLAIN, Step.CONFIRM, Step.CLOSE}
 # The same goes for these questions: the next meaning must be a real answer to them.
-NEEDS_ANSWER = {"ask_better_time", "ask_payment_details", "offer_person", "date_too_late"}
+NEEDS_ANSWER = {"ask_better_time", "ask_better_time_for_customer", "ask_payment_details", "offer_person", "date_too_late"}
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -148,6 +148,7 @@ class SavedCall:
         try:
             with self.db.transaction():
                 self._save_turn("customer", words or meanings[0].kind.value)
+                self.call.new_turn()
                 for meaning in meanings:
                     before_step = self.call.step
                     say = self.call.hear(meaning)
