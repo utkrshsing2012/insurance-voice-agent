@@ -1,0 +1,15 @@
+# Runs the live version on Render's free plan. The practice database lives inside
+# the container and is wiped whenever it restarts.
+services:
+  - type: web
+    name: premium-voice-agent
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false            # Render asks for it; never put it here
+      - key: AI_REPLIES_PER_DAY
+        value: "300"

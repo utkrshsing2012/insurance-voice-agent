@@ -1,40 +1,113 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Overdue premium agent</title><style>
 :root{color-scheme:light dark;--bg:#f5f6f4;--card:#fff;--ink:#1c2421;--soft:#5d6964;--line:#d9dedb;--me:#1f5f4a;--metext:#fff;--ok:#1f7a4d;--no:#a4501a}
-@media(prefers-color-scheme:dark){:root{--bg:#141816;--card:#1d2320;--ink:#e8edea;--soft:#9ba8a2;--line:#333c38;--me:#2f7d63;--ok:#6fd0a0;--no:#eba26d}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,system-ui,sans-serif}
-main{max-width:1080px;margin:auto;padding:20px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px}
-h1{font-size:20px;margin:0}h2{font-size:14px;margin:18px 0 6px}h2:first-child{margin-top:0}p{margin:4px 0;color:var(--soft)}
+@media(prefers-color-scheme:dark){:root{--bg:#141816;--card:#1d2320;--ink:#e8edea;--soft:#9ba8a2;--line:#333c38;--me:#2b7359;--ok:#6fd0a0;--no:#eba26d}}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:20px 16px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;align-items:start}
+h1{font-size:20px;margin:0}h2{font-size:14px;margin:18px 0 6px}h2:first-child{margin-top:0}p{margin:4px 0;color:var(--soft)}a{color:inherit}
 section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
-#log{height:52vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0}
-.m{max-width:82%;padding:8px 12px;border-radius:12px;border:1px solid var(--line);overflow-wrap:anywhere}
-.me{align-self:flex-end;background:var(--me);color:var(--metext);border:0}.note{align-self:center;color:var(--no);border:0;font-size:13px}
-form{display:flex;gap:8px}input{flex:1;min-width:0}input,button{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
-button{cursor:pointer}button.go{background:var(--me);color:var(--metext);border:0}:disabled{opacity:.5;cursor:default}
+#log{height:46vh;min-height:260px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.m{max-width:82%;padding:8px 12px;border-radius:12px;border:1px solid var(--line);overflow-wrap:anywhere;align-self:flex-start}
+.me{align-self:flex-end;background:var(--me);color:var(--metext);border:0}.live{opacity:.65}.note{align-self:center;color:var(--no);border:0;font-size:13px}
+form{display:flex;gap:8px}input[type=text]{flex:1;min-width:0}input[type=text],button,select{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{cursor:pointer}button.go{background:var(--me);color:var(--metext);border:0}:disabled{opacity:.5;cursor:default}:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+#talk{width:100%;padding:14px;font-size:17px;font-weight:600}#talk.on{background:#a83232}
+#status{min-height:22px;text-align:center;font-size:14px;margin:6px 0 10px}
 ol{list-style:none;display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0}li{padding:2px 9px;border:1px solid var(--line);border-radius:99px;font-size:13px;color:var(--soft)}li.on{background:var(--me);color:var(--metext);border-color:var(--me)}
-.row{display:flex;gap:8px;margin-top:8px}dl{margin:0;font-size:13px;overflow-wrap:anywhere}dt{color:var(--soft)}dd{margin:0 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}select{flex:1;min-width:0}dl{margin:0;font-size:13px;overflow-wrap:anywhere}dt{color:var(--soft)}dd{margin:0 0 6px}.small{font-size:13px}
 @media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}</style></head><body><main>
-<section><h1>Overdue premium agent</h1><p>Practice call with made-up data. You play the customer, and the agent speaks first.</p>
+<section><h1>Overdue premium agent</h1><p id="intro">Practice phone call with made-up data. You play the customer, and the agent speaks first.</p>
+<div class="row" id="pick" hidden><select id="calls" aria-label="Choose a call"></select><button class="go" id="play">Play</button></div>
 <div id="log" aria-live="polite"></div>
-<form id="f"><input id="w" aria-label="What you say" placeholder="Type what the customer says" autocomplete="off" maxlength="1000"><button class="go" id="send">Say</button></form>
-<div class="row"><button id="new">New call</button><button id="hang">Hang up</button></div></section>
-<section><h2>You are</h2><p>Asha Rao, born 14 May 1990. You owe ₹12,500, due 16 January 2027. The last date to pay is 15 February. Pretend today is Friday, 5 February 2027.</p>
+<div id="live"><button class="go" id="talk">Start the call</button><p id="status" role="status"></p>
+<form id="f"><input type="text" id="w" aria-label="What you say" placeholder="Or type what the customer says" autocomplete="off" maxlength="1000"><button id="send">Send</button></form></div>
+<div class="row"><button id="new">New call</button><button id="hang">Hang up</button><label class="small"><input type="checkbox" id="sound" checked> Speak out loud</label></div>
+<p class="small" id="privacy">Don't use real personal details. Your browser may send your voice to its maker (Google for Chrome, Apple for Safari) to turn it into text, and the text goes to Google's Gemini. Practice calls are deleted.</p></section>
+<section><h2 id="who">You are</h2><p>Asha Rao, born 14 May 1990. The premium is ₹12,500, due 16 January 2027. The last date to pay is 15 February. Pretend today is Friday, 5 February 2027.</p>
+<div id="tips"><h2>Try saying</h2><p>“I'm verified, just tell me the amount.”<br>“I forgot. Send me the link.”<br>“I can only pay on the 20th.”<br>“I want to talk to a person.”</p></div>
 <h2>Call step</h2><ol id="steps"></ol>
 <h2>Identity</h2><div id="ver"></div>
-<h2>What the AI understood</h2><dl id="und"></dl>
-<h2>Saved in the database</h2><dl id="sav"></dl></section></main><script>
+<h2 id="undh">What the AI understood</h2><dl id="und"></dl>
+<h2>Saved in the database</h2><dl id="sav"></dl></section></main>
+<script>/*CALLS*/</script><script>
 const $=i=>document.getElementById(i),steps=["introduce","verify","explain","ask_why","agree","confirm","close","ended"];
-const label=s=>s.replaceAll("_"," ");let busy=false,over=true;
-function add(cls,t){const d=document.createElement("div");d.className="m "+cls;d.textContent=t;$("log").append(d);$("log").scrollTop=1e9}
+const replay=typeof CALLS!=="undefined",SR=window.SpeechRecognition||window.webkitSpeechRecognition,synth=window.speechSynthesis;
+const label=s=>s.replaceAll("_"," ");
+let id="",started=false,busy=false,over=true,mode="idle",run=0,rec=null,micOff=!SR,wantTalk=true,stoppedAt=0;
+
+// ---- the page ----
+function add(cls,t){const d=document.createElement("div");d.className="m "+cls;d.textContent=t;$("log").append(d);$("log").scrollTop=1e9;return d}
 function list(el,pairs){el.replaceChildren(...pairs.flatMap(([a,b])=>{const t=document.createElement("dt"),d=document.createElement("dd");t.textContent=a;d.textContent=b;return[t,d]}))}
 const flat=o=>Object.entries(o).filter(([,v])=>v!==null&&v!=="").map(([k,v])=>label(k)+": "+(v===true?"yes":v===false?"no":label(String(v)))).join("; ");
-function lock(){for(const i of["w","send","hang"])$(i).disabled=busy||over;$("new").disabled=busy}
-function show(s){over=s.ended;if(s.reply)add("",s.reply);if(s.note)add("note",s.note);
-$("steps").replaceChildren(...steps.map(x=>{const l=document.createElement("li");l.textContent=label(x);if(x===s.step)l.className="on";return l}));
-$("ver").textContent=s.verified?"Confirmed. The amount and dates are unlocked.":"Not confirmed. The amount and dates are locked.";$("ver").style.color=s.verified?"var(--ok)":"var(--no)";
-if(s.understood)list($("und"),[...s.understood.map((u,i)=>["Meaning "+(i+1),flat(u)]),["Model",s.model+", "+s.seconds+" s"]]);
-list($("sav"),Object.entries(s.saved).flatMap(([k,r])=>r.map(x=>[k,flat(x)])));if(s.ended)add("note","Call ended")}
-async function post(path,body={}){busy=true;lock();try{const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(!r.ok)throw 0;show(await r.json())}catch{add("note","Something went wrong. Check the Terminal window is still running.")}busy=false;lock();if(!over)$("w").focus()}
-$("f").onsubmit=e=>{e.preventDefault();const t=$("w").value.trim();if(!t||busy)return;add("me",t);$("w").value="";post("/say",{words:t})};
-$("new").onclick=()=>{$("log").replaceChildren();$("und").replaceChildren();post("/new")};$("hang").onclick=()=>post("/hangup");$("new").onclick();
+function lock(){
+  for(const i of["w","send","hang"])$(i).disabled=busy||over;
+  $("new").disabled=busy||!started;$("talk").disabled=busy;
+  $("talk").className=mode==="listening"?"on":"go";
+  $("talk").textContent=!started?"Start the call":over?"Call again":busy?"Thinking…":mode==="listening"?"Listening… press when you're done":mode==="speaking"?(micOff?"Skip":"Interrupt and talk"):micOff?"Type your reply below":"Talk";
+  if(micOff&&started&&!over&&mode==="idle")$("talk").disabled=true}
+function show(s){over=s.ended;if(s.id)id=s.id;if(s.reply)add("",s.reply);if(s.note)add("note",s.note);
+  $("steps").replaceChildren(...steps.map(x=>{const l=document.createElement("li");l.textContent=label(x);if(x===s.step){l.className="on";l.setAttribute("aria-current","step")}return l}));
+  $("ver").textContent=s.verified?"Confirmed. The amount and dates are unlocked.":"Not confirmed. The amount and dates are locked.";$("ver").style.color=s.verified?"var(--ok)":"var(--no)";
+  if(s.understood)list($("und"),[...s.understood.map((u,i)=>["Meaning "+(i+1),flat(u)]),...(replay?[]:[["Labelled by",s.model+(s.seconds?", "+s.seconds+" s":"")]])]);
+  list($("sav"),Object.entries(s.saved).flatMap(([k,r])=>r.map(x=>[k,flat(x)])));if(s.ended)add("note","Call ended")}
+
+// ---- speaking ----
+function hush(){run++;if(synth)synth.cancel();if(rec){const r=rec;rec=null;r.abort()}for(const m of document.querySelectorAll(".live"))m.remove();mode="idle"}
+function voice(second){const all=synth.getVoices().filter(v=>v.lang.startsWith("en"));const near=all.filter(v=>/^en[-_]IN/.test(v.lang));
+  const best=[...near,...all.filter(v=>v.default),...all.filter(v=>/^en[-_](GB|US)/.test(v.lang))];return second?best.find(v=>v.name!==best[0].name):best[0]}
+function speak(text,second){return new Promise(done=>{
+  if(!synth||!$("sound").checked)return setTimeout(done,replay?Math.min(4000,700+text.length*25):0);
+  const u=new SpeechSynthesisUtterance(text.replace(/₹([\d,]*\d)/g,"$1 rupees")),v=voice(second);if(v)u.voice=v;u.lang=v?v.lang:"en-IN";if(second)u.pitch=1.25;
+  // Some browsers never report the end, so don't wait for ever.
+  let limit=setTimeout(done,5000+text.length*110);
+  u.onstart=()=>{if(stoppedAt&&!second){const s=((performance.now()-stoppedAt)/1000).toFixed(1);stoppedAt=0;if(!replay)$("status").textContent="Answered "+s+" s after hearing you"}};
+  u.onend=u.onerror=()=>{clearTimeout(limit);done()};speak.now=u;synth.speak(u)})}
+
+// ---- listening ----
+function listen(){
+  if(micOff||over||busy)return;
+  const mine=run,r=rec=new SR();let words="",bubble=null,quiet=0,problem="";
+  r.lang="en-IN";r.interimResults=true;r.continuous=false;mode="listening";$("status").textContent="Go ahead, I'm listening";lock();
+  r.onresult=e=>{if(mine!==run)return;words=[...e.results].map(x=>x[0].transcript).join(" ").trim();
+    if(words){bubble??=add("me live","");bubble.textContent=words}
+    // Safari sometimes never marks the words as final, so a pause also ends the turn.
+    clearTimeout(quiet);quiet=setTimeout(()=>r.stop(),1800)};
+  r.onerror=e=>problem=e.error;
+  r.onend=()=>{clearTimeout(quiet);if(mine!==run)return;rec=null;mode="idle";bubble?.remove();
+    if(words){stoppedAt=performance.now();return say(words)}
+    if(["not-allowed","service-not-allowed","audio-capture","language-not-supported"].includes(problem)){micOff=true;wantTalk=false;$("status").textContent="The microphone isn't available here, so please type instead.";lock();$("w").focus()}
+    else{$("status").textContent=problem==="network"?"Your browser couldn't reach its speech service. Try again or type.":"I didn't hear anything. Press Talk, or type.";lock()}};
+  try{r.start()}catch{rec=null;mode="idle";micOff=true;$("status").textContent="The microphone isn't available here, so please type instead.";lock()}}
+
+// ---- the call ----
+async function answer(s){show(s);lock();if(!s.reply)return;
+  const mine=run;mode="speaking";lock();await speak(s.reply);if(mine!==run)return;mode="idle";lock();
+  if(!over&&wantTalk&&!micOff)listen();else if(!over)$("w").focus()}
+async function post(path,body={}){hush();const mine=run;busy=true;lock();let s=null;
+  try{const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,...body})});
+    if(r.status===410){over=true;add("note","This call was left idle, so it was deleted. Start a new one.")}
+    else if(r.status===503){over=true;add("note","Too many people are trying this right now. Please come back in a few minutes.")}
+    else if(!r.ok)throw 0;else s=await r.json()}
+  catch{add("note","Something went wrong. Check your connection, then try again.")}
+  busy=false;lock();if(s&&mine===run)await answer(s)}
+function say(words){add("me",words);$("status").textContent="";return post("/say",{words})}
+function fresh(){started=true;stoppedAt=0;$("log").replaceChildren();$("und").replaceChildren();$("status").textContent="";if(synth)synth.getVoices();post("/new")}
+$("f").onsubmit=e=>{e.preventDefault();const t=$("w").value.trim();if(!t||busy||over)return;wantTalk=false;$("w").value="";hush();stoppedAt=performance.now();say(t)};
+$("talk").onclick=()=>{if(!started||over){wantTalk=true;return fresh()}
+  if(mode==="listening")return rec.stop();
+  hush();if(micOff){lock();$("w").focus();return}wantTalk=true;listen()};
+$("new").onclick=()=>replay?start():fresh();$("hang").onclick=()=>replay?finish():post("/hangup");
+$("sound").onchange=()=>{if(!$("sound").checked&&synth)synth.cancel()};
+addEventListener("pagehide",()=>{if(synth)synth.cancel()});
+
+// ---- recorded calls, for the version with no server ----
+function finish(){hush();$("play").disabled=false;$("hang").disabled=true}
+async function start(){finish();const mine=run,call=CALLS[$("calls").value];$("log").replaceChildren();$("und").replaceChildren();$("play").disabled=true;$("hang").disabled=false;
+  for(const t of call.turns){if(t.customer){add("me",t.customer);if(!t.customer.startsWith("("))await speak(t.customer,true);if(mine!==run)return}
+    show(t.state);if(t.state.reply)await speak(t.state.reply);if(mine!==run)return;await new Promise(r=>setTimeout(r,350));if(mine!==run)return}
+  finish()}
+if(replay){$("live").hidden=$("privacy").hidden=$("tips").hidden=true;$("pick").hidden=false;$("who").textContent="The customer";$("undh").textContent="What it means";$("new").textContent="Play again";$("hang").textContent="Stop";$("hang").disabled=true;
+  $("intro").innerHTML='Choose a customer and listen to the call. The customer lines and their meanings are scripted. The replies, steps and saved results were recorded from the real rules and database. <a href="https://github.com/utkrshsing2012/premium-voice-agent">Get the code</a> to talk to it yourself.';
+  $("calls").append(...CALLS.map((c,i)=>new Option((i+1)+". "+c.title,i)));$("calls").value=11;$("play").onclick=start;$("calls").onchange=finish;$("play").disabled=false}
+else{lock();if(micOff)$("status").textContent="This browser can't turn speech into text. You can type and still hear the agent, or use Chrome, Edge or Safari to talk."}
 </script></body></html>
