@@ -1,4 +1,4 @@
-psycopg[binary]
-pytest
-pixeltable-pgserver
-httpx
+httpx==0.29.0
+pixeltable-pgserver==0.7.2
+psycopg[binary]==3.3.11
+pytest==9.2.0

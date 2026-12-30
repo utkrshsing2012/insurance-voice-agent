@@ -50,13 +50,13 @@ def ok(*meanings):
 
 def test_uses_the_backup_model_when_the_first_is_busy():
     got = ai(lambda r: httpx.Response(503) if "/a:" in str(r.url) else ok(form("yes"))).understand(
-        Step.INTRODUCE, "Hello", "yes", NOW)
+        Step.INTRODUCE, "Hello", "yes, who is this?", NOW)
     assert got.model == "b" and got.heard == [H("yes")]
 
 
 def test_gives_up_cleanly_and_never_shows_the_key():
     with pytest.raises(ModelUnavailable) as error:
-        ai(lambda r: httpx.Response(429)).understand(Step.INTRODUCE, "Hello", "yes", NOW)
+        ai(lambda r: httpx.Response(429)).understand(Step.INTRODUCE, "Hello", "yes, who is this?", NOW)
     assert "test-key" not in str(error.value)
 
 
@@ -220,4 +220,4 @@ def test_busy_but_willing_carries_on(db):
 def test_daily_limit_is_named():
     limit = httpx.Response(429, json={"error": {"details": [{"violations": [{"quotaId": "RequestsPerDay-FreeTier"}]}]}})
     with pytest.raises(ModelUnavailable, match="daily free limit"):
-        ai(lambda r: limit).understand(Step.INTRODUCE, "Hello", "yes", NOW)
+        ai(lambda r: limit).understand(Step.INTRODUCE, "Hello", "yes, who is this?", NOW)

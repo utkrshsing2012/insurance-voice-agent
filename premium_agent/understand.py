@@ -5,6 +5,7 @@ facts or take an action. Anything that doesn't fit the form becomes UNCLEAR.
 """
 import json
 import os
+import re
 import time
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -144,6 +145,35 @@ def to_heard(answer: dict, now: datetime | None = None) -> list[Heard]:
     return sorted(clear, key=lambda h: (h.kind not in URGENT, h.when is None, h.kind is Kind.QUESTION)) or [Heard(Kind.UNCLEAR)]
 
 
+YES_WORDS = {"yes", "yeah", "yep", "yes please", "yes speaking", "speaking", "yes thats right", "yes thats clear",
+             "yes go ahead", "yes correct", "ok", "okay", "sure", "correct", "thats right"}
+NO_WORDS = {"no", "nope", "no thanks", "no thank you"}
+MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august",
+          "september", "october", "november", "december"]
+MONTH = "(" + "|".join(MONTHS) + ")"
+BIRTH_START = r"(?:(?:its|it is|i was born on|born on|my (?:date of birth|birthday) is) )?(?:the )?"
+BIRTH_DATE = re.compile(BIRTH_START + rf"(?:(\d{{1,2}})(?:st|nd|rd|th)? (?:of )?{MONTH}|{MONTH} (\d{{1,2}})(?:st|nd|rd|th)?) (\d{{4}})")
+
+
+def quick(step: Step, words: str) -> Understood | None:
+    """Label a plain yes, no or birth date without the AI: instant, and free.
+
+    The whole sentence must match, so anything with more in it still goes to the AI.
+    """
+    plain = " ".join(re.sub(r"[^a-z0-9 ]", " ", re.sub("['\u2019]", "", words.lower())).split())
+    heard = None
+    if plain in YES_WORDS:
+        heard = Heard(Kind.YES)
+    elif plain in NO_WORDS:
+        heard = Heard(Kind.NO)
+    elif step is Step.VERIFY and (m := BIRTH_DATE.fullmatch(plain)):
+        try:
+            heard = Heard(Kind.DATE_OF_BIRTH, date(int(m[5]), MONTHS.index(m[2] or m[3]) + 1, int(m[1] or m[4])))
+        except ValueError:
+            pass                                 # 31 February: let the AI look at it
+    return Understood([heard], "matched by code, no AI", 0.0) if heard else None
+
+
 class Gemini:
     def __init__(self, key: str | None = None, models: str | None = None,
                  client: httpx.Client | None = None, timeout: float = 8):
@@ -154,6 +184,8 @@ class Gemini:
         self.client = client or httpx.Client(timeout=timeout)
 
     def understand(self, step: Step, agent_said: str, words: str, now: datetime) -> Understood:
+        if simple := quick(step, words):
+            return simple
         started = time.monotonic()
         answer, model = self.ask(INSTRUCTIONS, build_prompt(step, agent_said, words, now), SCHEMA)
         return Understood(to_heard(answer, now), model, time.monotonic() - started)

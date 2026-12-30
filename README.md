@@ -5,7 +5,9 @@ and agrees a next step. The AI can suggest, but only code can decide or act.
 
 Personal project: all customers, policies and payments are made up.
 
-**Status:** parts 1 to 3 of 5. You can type to the agent in a browser, and AI customers test it. No voice yet.
+**[Listen to 15 recorded calls](https://utkrshsing2012.github.io/premium-voice-agent/)** in your browser. Nothing to install.
+
+**Status:** you can talk to the agent in a browser, and it answers out loud. Real phone calls aren't built yet.
 
 ## A call, step by step
 
@@ -44,7 +46,8 @@ A test plays 20,000 random conversations and checks that none of them breaks a r
 | `scenarios.py` | The 15 test customers |
 | `wording.py` | Everything the agent can say, as fixed sentences |
 | `understand.py` | The AI layer: customer's words to meanings |
-| `web.py`, `page.html` | The browser chat |
+| `web.py`, `page.html` | Talking or typing in the browser |
+| `replay.py` | Builds the recorded calls in `docs/` |
 | `evals/` | AI customers, code checks, LLM judge and hand grading |
 
 ## Run it
@@ -53,7 +56,11 @@ A test plays 20,000 random conversations and checks that none of them breaks a r
     .venv/bin/pip install -r requirements.txt
     .venv/bin/python -m premium_agent.web        # then open http://localhost:8321
 
-The chat needs a free Gemini key in a file called `.env`: `GEMINI_API_KEY=...`
+Press **Start the call** and talk, or type. Talking works in Chrome, Edge and Safari. Firefox can't turn
+speech into text, so there you type and still hear the agent. The browser does the speech work, and may send
+your voice to its maker (Google or Apple) to do it.
+
+The agent needs a free Gemini key in a file called `.env`: `GEMINI_API_KEY=...`
 Never commit that file, and never enter real customer details: Google uses free-tier data.
 To change models, add `MODELS=first-model,backup-model` to `.env`.
 
@@ -80,7 +87,22 @@ Its opinions are shown but don't decide the pass mark until they've been compare
 To pass: 75 calls, no privacy or accuracy failures, and at least 90% correct. If the free daily limit
 runs out, run the same command the next day and it continues. Use a new name after changing the agent.
 
+## Put it online
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/utkrshsing2012/premium-voice-agent)
+
+Render reads `render.yaml` and asks for a Gemini key. Online, each visitor gets a separate call, which is deleted
+after about 15 idle minutes. AI replies are limited to 60 per visitor and
+300 in total a day, so one person can't use up the free allowance. Free servers sleep when unused, so the first
+visit can take about a minute.
+
+After changing the rules, wording or page, update the recorded calls with `.venv/bin/python -m premium_agent.replay`.
+
+## Making it feel quick
+
+The free AI models take about 1.5 seconds to label a reply. A plain "yes", "no" or birth date is now labelled by
+code instead, which is instant. The whole reply must match, so "yes, but I'm driving" still goes to the AI.
+
 ## Next
 
-Part 4: voice, first in the browser and then by phone. Understanding a reply takes about 1.5 seconds on
-the free models, which is too slow for a natural call, so that comes first.
+Real phone calls. That needs a paid phone line, streaming speech, and faster understanding of longer replies.
