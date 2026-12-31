@@ -2,7 +2,7 @@
 # the container and is wiped whenever it restarts.
 services:
   - type: web
-    name: premium-voice-agent
+    name: insurance-voice-agent
     runtime: docker
     plan: free
     region: singapore
