@@ -8,8 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from evals.judge import ABOUT_AGENT, judge  # noqa: E402
-from evals.run import JUDGE_MODELS, Patient  # noqa: E402
-from premium_agent.understand import Gemini, ModelUnavailable, setting  # noqa: E402
+from evals.run import Patient  # noqa: E402
+from premium_agent.provider import AI, ModelUnavailable  # noqa: E402
 
 START = [
     ("agent", "Hello, I'm an AI assistant calling for Example Life Insurance. Am I speaking with Asha Rao, and is now a good time?"),
@@ -42,7 +42,7 @@ CALLS = {
 
 
 def main():
-    ai = Patient(Gemini(models=setting("JUDGE_MODELS", JUDGE_MODELS), timeout=45))
+    ai = Patient(AI("JUDGE", timeout=45))
 
     def ask(item):
         name, (wanted, call) = item

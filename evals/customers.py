@@ -5,6 +5,7 @@ scripted tests and these conversations are held to the same standard.
 """
 from datetime import datetime
 
+from premium_agent.provider import form
 from premium_agent.rules import INDIA
 from premium_agent.scenarios import NOW, SCENARIOS
 
@@ -60,11 +61,7 @@ Answer what was just asked. Don't give everything away at once, and don't invent
 that aren't in your brief. Never give a reason for not paying other than the one in your brief. If asked something the brief doesn't cover, give a short, ordinary answer.
 Set hangs_up to true only if your brief tells you to hang up now."""
 
-SCHEMA = {
-    "type": "object",
-    "properties": {"says": {"type": "string"}, "hangs_up": {"type": "boolean"}},
-    "required": ["says", "hangs_up"],
-}
+SCHEMA = form(says={"type": "string"}, hangs_up={"type": "boolean"})
 
 
 def prompt(number: int, run: int, turns: list[dict]) -> str:

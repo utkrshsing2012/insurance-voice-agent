@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from premium_agent.call import Kind, Step  # noqa: E402
 from premium_agent.rules import INDIA  # noqa: E402
 from premium_agent.scenarios import NOW, H  # noqa: E402
-from premium_agent.understand import Gemini, ModelUnavailable  # noqa: E402
+from premium_agent.provider import AI, ModelUnavailable  # noqa: E402
+from premium_agent.understand import Listener  # noqa: E402
 
 GAP = 1.5     # seconds between requests
 ASKED = {
@@ -85,14 +86,14 @@ def matches(heard, wanted) -> bool:
 
 
 def main():
-    ai = Gemini()
+    ai = Listener(AI())
 
     def ask(i):
         time.sleep(i * GAP)
         step, words, wanted = CASES[i]
         for wait in (12, 25, 0):
             try:
-                return ai.understand(step, ASKED[step], words, NOW)
+                return ai.ask_ai(step, ASKED[step], words, NOW)
             except ModelUnavailable as error:
                 problem = error
                 time.sleep(wait)
@@ -111,7 +112,7 @@ def main():
         right += good
         times.append(got.seconds)
         found = "; ".join(" ".join(str(x) for x in (h.kind.value, h.day, h.when, h.detail) if x) for h in got.heard)
-        print(f"{'ok   ' if good else 'WRONG'} {got.seconds:4.1f}s {got.model[7:]:>15}  {words}  ->  {found}")
+        print(f"{'ok   ' if good else 'WRONG'} {got.seconds:4.1f}s {got.model}  {words}  ->  {found}")
     print(f"\n{right} right of {len(CASES) - missing} answered; {missing} not answered; "
           f"typical time {sorted(times)[len(times) // 2]:.1f}s" if times else "\nNo answers")
 

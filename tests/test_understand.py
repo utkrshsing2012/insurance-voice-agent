@@ -1,15 +1,14 @@
 """Checks on the AI layer that need no network."""
-import json
 from datetime import date, datetime
 
-import httpx
 import pytest
 
 from premium_agent.call import Heard, Kind, Step
+from premium_agent.provider import ModelUnavailable
 from premium_agent.rules import INDIA
 from premium_agent.scenarios import AMOUNT, BORN, DUE, LAST, NOW, H
 from premium_agent.store import SavedCall, add_case
-from premium_agent.understand import Gemini, ModelUnavailable, Understood, build_prompt, to_heard
+from premium_agent.understand import Understood, build_prompt, to_heard
 from premium_agent.web import Chat
 
 
@@ -37,27 +36,6 @@ def test_good_answers():
 def test_stop_calling_beats_everything_else():
     got = to_heard({"meanings": [form("pay_now"), form("stop_calling")]})
     assert got[0].kind is Kind.STOP_CALLING
-
-
-def ai(handler, models="a,b"):
-    return Gemini("test-key", models, httpx.Client(transport=httpx.MockTransport(handler)))
-
-
-def ok(*meanings):
-    text = json.dumps({"meanings": list(meanings)})
-    return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": text}]}}]})
-
-
-def test_uses_the_backup_model_when_the_first_is_busy():
-    got = ai(lambda r: httpx.Response(503) if "/a:" in str(r.url) else ok(form("yes"))).understand(
-        Step.INTRODUCE, "Hello", "yes, who is this?", NOW)
-    assert got.model == "b" and got.heard == [H("yes")]
-
-
-def test_gives_up_cleanly_and_never_shows_the_key():
-    with pytest.raises(ModelUnavailable) as error:
-        ai(lambda r: httpx.Response(429)).understand(Step.INTRODUCE, "Hello", "yes, who is this?", NOW)
-    assert "test-key" not in str(error.value)
 
 
 def saved(db):
@@ -215,9 +193,3 @@ def test_busy_but_willing_carries_on(db):
     assert call.hear(H("bad_time")).intent == "ask_better_time"
     call.hear(H("bad_time", when=datetime(2027, 2, 6, 17, tzinfo=INDIA)))
     assert call.call.outcome == "call_back_later" and call.call.call_back_at.hour == 17
-
-
-def test_daily_limit_is_named():
-    limit = httpx.Response(429, json={"error": {"details": [{"violations": [{"quotaId": "RequestsPerDay-FreeTier"}]}]}})
-    with pytest.raises(ModelUnavailable, match="daily free limit"):
-        ai(lambda r: limit).understand(Step.INTRODUCE, "Hello", "yes, who is this?", NOW)

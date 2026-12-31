@@ -8,6 +8,7 @@ from evals.checks import check
 from evals.customers import BRIEFS, SCENARIO
 from evals.run import talk
 from premium_agent.call import Kind
+from premium_agent.provider import Answer
 from premium_agent.scenarios import SCENARIOS
 from premium_agent.understand import Understood
 
@@ -17,10 +18,10 @@ class Script:
     def __init__(self, scenario):
         self.lines, self.i = scenario.lines, -1
 
-    def ask(self, *_):
+    def fill_in(self, *_):
         self.i += 1
         words, heard = self.lines[self.i]
-        return {"says": words, "hangs_up": heard.kind is Kind.HUNG_UP}, "script"
+        return Answer({"says": words, "hangs_up": heard.kind is Kind.HUNG_UP}, "script", 0.0)
 
     def understand(self, *_):
         return Understood([self.lines[self.i][1]], "script", 0.0)

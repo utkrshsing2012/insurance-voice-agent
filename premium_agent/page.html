@@ -22,7 +22,7 @@ ol{list-style:none;display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0}li{pad
 <div id="live"><button class="go" id="talk">Start the call</button><p id="status" role="status"></p>
 <form id="f"><input type="text" id="w" aria-label="What you say" placeholder="Or type what the customer says" autocomplete="off" maxlength="1000"><button id="send">Send</button></form></div>
 <div class="row"><button id="new">New call</button><button id="hang">Hang up</button><label class="small"><input type="checkbox" id="sound" checked> Speak out loud</label></div>
-<p class="small" id="privacy">Don't use real personal details. Your browser may send your voice to its maker (Google for Chrome, Apple for Safari) to turn it into text, and the text goes to Google's Gemini. Practice calls are deleted.</p></section>
+<p class="small" id="privacy">Don't use real personal details. Your browser may send your voice to its maker (Google for Chrome, Apple for Safari) to turn it into text, and the text goes to the AI service shown beside “Labelled by”. Practice calls are deleted.</p></section>
 <section><h2 id="who">You are</h2><p>Asha Rao, born 14 May 1990. The premium is ₹12,500, due 16 January 2027. The last date to pay is 15 February. Pretend today is Friday, 5 February 2027.</p>
 <div id="tips"><h2>Try saying</h2><p>“I'm verified, just tell me the amount.”<br>“I forgot. Send me the link.”<br>“I can only pay on the 20th.”<br>“I want to talk to a person.”</p></div>
 <h2>Call step</h2><ol id="steps"></ol>
@@ -45,7 +45,7 @@ function lock(){
   $("talk").className=mode==="listening"?"on":"go";
   $("talk").textContent=!started?"Start the call":over?"Call again":busy?"Thinking…":mode==="listening"?"Listening… press when you're done":mode==="speaking"?(micOff?"Skip":"Interrupt and talk"):micOff?"Type your reply below":"Talk";
   if(micOff&&started&&!over&&mode==="idle")$("talk").disabled=true}
-function show(s){over=s.ended;if(s.id)id=s.id;if(s.reply)add("",s.reply);if(s.note)add("note",s.note);
+function show(s){over=s.ended;if(s.id)id=s.id;if(s.reply)add("",s.reply);if(s.note){const n=add("note",s.note);if(s.show_recordings){const a=document.createElement("a");a.href="https://utkrshsing2012.github.io/insurance-voice-agent/";a.textContent="Listen to the recorded calls";n.append(" ",a,".")}}
   $("steps").replaceChildren(...steps.map(x=>{const l=document.createElement("li");l.textContent=label(x);if(x===s.step){l.className="on";l.setAttribute("aria-current","step")}return l}));
   $("ver").textContent=s.verified?"Confirmed. The amount and dates are unlocked.":"Not confirmed. The amount and dates are locked.";$("ver").style.color=s.verified?"var(--ok)":"var(--no)";
   if(s.understood)list($("und"),[...s.understood.map((u,i)=>["Meaning "+(i+1),flat(u)]),...(replay?[]:[["Labelled by",s.model+(s.seconds?", "+s.seconds+" s":"")]])]);

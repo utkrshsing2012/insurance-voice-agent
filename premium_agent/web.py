@@ -18,8 +18,9 @@ from pathlib import Path
 
 from .call import Heard, Kind, Step
 from .scenarios import AMOUNT, BORN, DUE, LAST, NOW
+from .provider import AI, ModelUnavailable, Problem
 from .store import SavedCall, add_case, connect, create_tables
-from .understand import Gemini, ModelUnavailable, quick
+from .understand import Listener, quick
 from .wording import to_text
 
 PORT = 8321
@@ -57,8 +58,10 @@ class Chat:
             try:                                     # slow, so other visitors aren't kept waiting
                 got = self.ai.understand(self.call.call.step, self.last, words, NOW)
             except ModelUnavailable as error:
-                return self.locked_state("Sorry, I didn't catch that. Could you say it again?",
-                                         note=f"The AI model was unavailable ({error}). Nothing was changed.")
+                soon = error.problem in (Problem.FAULT, Problem.MINUTE)     # otherwise asking again is pointless
+                state = self.locked_state("Sorry, I didn't catch that. Could you say it again?" if soon else None,
+                                          note=f"The AI is unavailable. {error}. Nothing in the call was changed.")
+                return state | {"show_recordings": True}
             with self.db_lock:
                 reply = self.call.hear(got.heard, words)
                 self.last = to_text(reply) if reply else self.last
@@ -262,7 +265,7 @@ def main():
     port = int(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("PORT", PORT))
     public_host = os.environ.get("PUBLIC_HOST") or os.environ.get("RENDER_EXTERNAL_HOSTNAME", "")
     allowance = Allowance(int(os.environ.get("AI_REPLIES_PER_DAY", 300))) if public_host else None
-    ai = Gemini(timeout=5)
+    ai = Listener(AI(timeout=5))
     with tempfile.TemporaryDirectory() as folder:
         db = connect(Path(folder))
         create_tables(db)

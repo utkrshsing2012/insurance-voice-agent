@@ -9,7 +9,12 @@ services:
     healthCheckPath: /health
     autoDeployTrigger: checksPass
     envVars:
-      - key: GEMINI_API_KEY
-        sync: false            # Render asks for it; never put it here
+      # Render asks for these three. The README lists the values for each provider.
+      - key: AI_URL
+        sync: false
+      - key: AI_KEY
+        sync: false            # a secret: never put it in this file
+      - key: AI_MODEL
+        sync: false
       - key: AI_REPLIES_PER_DAY
         value: "300"

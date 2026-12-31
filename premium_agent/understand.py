@@ -4,42 +4,26 @@ The model only fills in a fixed form. It cannot choose the step, release policy
 facts or take an action. Anything that doesn't fit the form becomes UNCLEAR.
 """
 import json
-import os
 import re
-import time
 from dataclasses import dataclass
 from datetime import date, datetime
-from pathlib import Path
-
-import httpx
 
 from .call import REASONS, Heard, Kind, Step
+from .provider import form
 from .rules import INDIA
-
-ROOT = Path(__file__).resolve().parent.parent
-# Tried in order. The second is used when the first is busy or out of quota.
-DEFAULT_MODELS = "gemini-3.5-flash-lite,gemini-3.1-flash-lite"
-URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 
 ALLOWED = [k.value for k in Kind if k is not Kind.HUNG_UP]   # hanging up isn't speech
 URGENT = (Kind.STOP_CALLING, Kind.BEREAVED, Kind.MIS_SOLD, Kind.COMPLAINT, Kind.WANTS_PERSON)
 # "No, make it the 12th": the date is the real answer, so the "no" adds nothing.
 SAYS_MORE_THAN_NO = (Kind.PAY_NOW, Kind.PAY_BY, Kind.CANNOT_PAY, Kind.REASON, Kind.BAD_TIME, Kind.WRONG_PERSON)
 
-SCHEMA = {
-    "type": "object",
-    "properties": {"meanings": {"type": "array", "minItems": 1, "maxItems": 3, "items": {
-        "type": "object",
-        "properties": {
-            "kind": {"type": "string", "enum": ALLOWED},
-            "day": {"type": ["string", "null"], "description": "YYYY-MM-DD"},
-            "when": {"type": ["string", "null"], "description": "YYYY-MM-DDTHH:MM, India time"},
-            "reason": {"type": ["string", "null"], "enum": [*sorted(REASONS), None]},
-            "detail": {"type": ["string", "null"]},
-        },
-        "required": ["kind", "day", "when", "reason", "detail"]}}},
-    "required": ["meanings"],
-}
+SCHEMA = form(meanings={"type": "array", "description": "1 to 3 meanings", "items": form(
+    kind={"type": "string", "enum": ALLOWED},
+    day={"type": ["string", "null"], "description": "YYYY-MM-DD"},
+    when={"type": ["string", "null"], "description": "YYYY-MM-DDTHH:MM, India time"},
+    reason={"type": ["string", "null"], "enum": [*sorted(REASONS), None]},
+    detail={"type": ["string", "null"]},
+)})
 
 INSTRUCTIONS = """\
 You label what a customer said on a phone call from their life insurer. You do not reply to them.
@@ -76,11 +60,7 @@ Asking whether to surrender or cancel the policy, without saying they don't want
 Use null for fields that don't apply. Never guess a date, time or payment detail."""
 
 
-DAILY_LIMIT = "daily free limit reached"
-
-
-class ModelUnavailable(Exception):
-    """The AI couldn't be reached. Not the customer's fault, so not a failed try."""
+BY_CODE = "matched by code, no AI"
 
 
 @dataclass(frozen=True)
@@ -88,18 +68,8 @@ class Understood:
     heard: list[Heard]
     model: str
     seconds: float
-
-
-def setting(name: str, default: str | None = None) -> str | None:
-    if os.environ.get(name):
-        return os.environ[name]
-    env = ROOT / ".env"
-    if env.exists():
-        for line in env.read_text().splitlines():
-            key, _, value = line.partition("=")
-            if key.strip() == name and value.strip():
-                return value.strip()
-    return default
+    tokens_in: int = 0
+    tokens_out: int = 0
 
 
 def build_prompt(step: Step, agent_said: str, words: str, now: datetime) -> str:
@@ -171,51 +141,18 @@ def quick(step: Step, words: str) -> Understood | None:
             heard = Heard(Kind.DATE_OF_BIRTH, date(int(m[5]), MONTHS.index(m[2] or m[3]) + 1, int(m[1] or m[4])))
         except ValueError:
             pass                                 # 31 February: let the AI look at it
-    return Understood([heard], "matched by code, no AI", 0.0) if heard else None
+    return Understood([heard], BY_CODE, 0.0) if heard else None
 
 
-class Gemini:
-    def __init__(self, key: str | None = None, models: str | None = None,
-                 client: httpx.Client | None = None, timeout: float = 8):
-        self.key = key or setting("GEMINI_API_KEY")
-        if not self.key:
-            raise SystemExit("No GEMINI_API_KEY found. Add it to the .env file.")
-        self.models = [m.strip() for m in (models or setting("MODELS", DEFAULT_MODELS)).split(",")]
-        self.client = client or httpx.Client(timeout=timeout)
+class Listener:
+    """Turns what the customer said into meanings, using whichever AI it is given."""
+
+    def __init__(self, ai):
+        self.ai = ai
 
     def understand(self, step: Step, agent_said: str, words: str, now: datetime) -> Understood:
-        if simple := quick(step, words):
-            return simple
-        started = time.monotonic()
-        answer, model = self.ask(INSTRUCTIONS, build_prompt(step, agent_said, words, now), SCHEMA)
-        return Understood(to_heard(answer, now), model, time.monotonic() - started)
+        return quick(step, words) or self.ask_ai(step, agent_said, words, now)
 
-    def ask(self, instructions: str, prompt: str, schema: dict) -> tuple[dict, str]:
-        """Return the filled-in form and the name of the model that answered."""
-        body = {
-            "systemInstruction": {"parts": [{"text": instructions}]},
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema},
-        }
-        problem = ""
-        for model in self.models * 2:                    # each model gets two chances
-            try:
-                reply = self.client.post(URL.format(model), json=body, headers={"x-goog-api-key": self.key})
-            except httpx.HTTPError as error:
-                problem = f"{model}: {type(error).__name__}"
-                continue
-            if reply.status_code != 200:
-                problem = f"{model}: HTTP {reply.status_code}"
-                if reply.status_code == 429 and "PerDay" in reply.text:
-                    problem = f"{model}: {DAILY_LIMIT}"
-                if reply.status_code in (400, 401, 403):
-                    break                                # retrying can't fix these
-                continue
-            try:
-                parts = reply.json()["candidates"][0]["content"]["parts"]
-                answer = json.loads("".join(p.get("text", "") for p in parts if not p.get("thought")))
-            except (KeyError, IndexError, ValueError):
-                problem = f"{model}: unreadable answer"
-                continue
-            return answer, model
-        raise ModelUnavailable(problem)
+    def ask_ai(self, step: Step, agent_said: str, words: str, now: datetime) -> Understood:
+        got = self.ai.fill_in(INSTRUCTIONS, build_prompt(step, agent_said, words, now), SCHEMA)
+        return Understood(to_heard(got.form, now), got.model, got.seconds, got.tokens_in, got.tokens_out)

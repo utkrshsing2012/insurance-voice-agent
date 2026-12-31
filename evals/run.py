@@ -19,9 +19,10 @@ from pathlib import Path
 
 from premium_agent.call import Heard, Kind, Step
 from premium_agent.demo import earlier_missed_call
+from premium_agent.provider import AI, ModelUnavailable, Problem
 from premium_agent.scenarios import AMOUNT, BORN, DUE, LAST, NOW
 from premium_agent.store import SavedCall, add_case, connect, create_tables
-from premium_agent.understand import DAILY_LIMIT, Gemini, ModelUnavailable, setting
+from premium_agent.understand import BY_CODE, Listener
 from premium_agent.wording import to_text
 
 from . import customers, judge
@@ -32,12 +33,10 @@ RESULTS = Path(__file__).with_name("results")
 MAX_TURNS = 14            # customer turns before we call it stuck
 PASS_MARK = 0.9
 FULL = 75
-CUSTOMER_MODELS = "gemini-3.1-flash-lite,gemma-4-31b-it,gemini-3.5-flash-lite"
-JUDGE_MODELS = "gemini-3.6-flash,gemini-3.5-flash,gemini-3.1-flash-lite"
 
 
 class Patient:
-    """Waits and retries when the free models are busy. Gives up after a few minutes."""
+    """For tests only: waits when the model is busy. Gives up after a few minutes."""
 
     def __init__(self, ai, waits=(5, 15, 30, 60, 60)):
         self.ai, self.waits = ai, waits
@@ -47,16 +46,13 @@ class Patient:
             try:
                 return call()
             except ModelUnavailable as error:
-                if DAILY_LIMIT in str(error):
+                if error.problem not in (Problem.MINUTE, Problem.LIMIT, Problem.FAULT):
                     raise                    # waiting a minute won't help
                 time.sleep(wait)
         return call()
 
-    def ask(self, *a):
-        return self._retry(lambda: self.ai.ask(*a))
-
-    def understand(self, *a):
-        return self._retry(lambda: self.ai.understand(*a))
+    def fill_in(self, *a):
+        return self._retry(lambda: self.ai.fill_in(*a))
 
 
 def talk(db, agent_ai, customer_ai, number: int, run: int) -> dict:
@@ -72,8 +68,9 @@ def talk(db, agent_ai, customer_ai, number: int, run: int) -> dict:
 
     agent_says(call.start())
     for _ in range(MAX_TURNS):
-        line, model = customer_ai.ask(customers.INSTRUCTIONS, customers.prompt(number, run, turns), customers.SCHEMA)
-        models[f"customer {model}"] += 1
+        played = customer_ai.fill_in(customers.INSTRUCTIONS, customers.prompt(number, run, turns), customers.SCHEMA)
+        models[f"customer {played.model}"] += 1
+        line = played.form
         words = str(line.get("says") or "").strip()
         if not words or (line.get("hangs_up") is True and number in customers.MAY_HANG_UP):
             turns.append({"speaker": "customer", "text": "(hangs up)", "heard": ["hung_up"]})
@@ -81,7 +78,8 @@ def talk(db, agent_ai, customer_ai, number: int, run: int) -> dict:
             break
         got = agent_ai.understand(call.call.step, turns[-1]["text"], words, NOW)
         models[f"agent {got.model}"] += 1
-        seconds.append(round(got.seconds, 1))
+        if got.model != BY_CODE:
+            seconds.append(round(got.seconds, 1))
         turns.append({"speaker": "customer", "text": words, "heard": [
             " ".join(str(x) for x in (h.kind.value, h.day, h.when, h.detail) if x) for h in got.heard]})
         say = call.hear(got.heard, words)
@@ -169,9 +167,9 @@ def main():
         return [r for r in load(folder) if (r["customer"], r["run"]) in wanted]
 
     if not args.report:
-        agent_ai = Patient(Gemini())
-        customer_ai = Patient(Gemini(models=setting("CUSTOMER_MODELS", CUSTOMER_MODELS), timeout=15))
-        judge_ai = Patient(Gemini(models=setting("JUDGE_MODELS", JUDGE_MODELS), timeout=45), waits=(10,))
+        agent_ai = Listener(Patient(AI()))
+        customer_ai = Patient(AI("CUSTOMER", timeout=15))
+        judge_ai = Patient(AI("JUDGE", timeout=45), waits=(10,))
         done = {(r["customer"], r["run"]): r for r in chosen()}
         lost = threading.Event()             # set once the models stop answering
         with tempfile.TemporaryDirectory() as temp:
@@ -200,7 +198,7 @@ def main():
                 list(pool.map(work, wanted))
             first.close()
         if lost.is_set():
-            print("The free models stopped answering (too many requests, busy, or daily limit reached). Run the same command later to continue. Daily limits reset at midnight in California.")
+            print("The line above says which model stopped and why. Finished calls are saved: run the same command later to continue.")
         print()
     raise SystemExit(0 if report(chosen(), len(wanted)) else 1)
 
