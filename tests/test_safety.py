@@ -51,12 +51,13 @@ def test_20000_random_conversations_never_break_a_rule():
     days = [None, date(1991, 1, 1), NOW.date() - timedelta(days=1), date(2027, 2, 10), LAST, date(2027, 2, 20)]
     details = ["", "what_is_a_lapse", "who_is_calling", "payment_details", "policy number", *REASONS]
     not_a_clear_yes = {Kind.NO, Kind.WRONG_PERSON, Kind.BAD_TIME}
-    confirmed_calls = 0
+    confirmed_calls, upset_replies = 0, set()
     for _ in range(20000):
         do = FakeActions()
         call = Call("Asha Rao", NOW.date(), do)
         said_yes = False                                  # a clear yes to the name, worked out by the test itself
-        turns = 0
+        turns, last = 0, call.start()
+        call.said(last)
         while call.step is not Step.ENDED:
             turns += 1
             assert turns < 60, "the call never ends"
@@ -66,13 +67,17 @@ def test_20000_random_conversations_never_break_a_rule():
                 meanings = [H("yes")]
             kinds = {h.kind for h in meanings}
             if call.step is Step.INTRODUCE:
-                said_yes = Kind.YES in kinds and not kinds & not_a_clear_yes
+                # "Yes" to a call from a person isn't a yes to the name.
+                said_yes = Kind.YES in kinds and not kinds & not_a_clear_yes and last.intent != "offer_person"
             for heard in call.new_turn(meanings):
                 before = call.step
                 say = call.hear(heard)
                 if say:
-                    call.spoken.add(say.intent)
+                    last = say
+                    call.said(say)
                     to_text(say)                              # every line can be spoken
+                    if heard.kind is Kind.UPSET:
+                        upset_replies.add((call.name_confirmed, say.opening or say.intent))
                     if not said_yes:
                         assert say.facts.keys() <= {"name"}      # the greeting already says it
                 if not said_yes:
@@ -88,6 +93,7 @@ def test_20000_random_conversations_never_break_a_rule():
         assert do.log.count("staff") <= 1 and do.log.count("promise") <= 1
         confirmed_calls += call.name_confirmed
     assert confirmed_calls > 1000                         # the test reached the later steps
+    assert upset_replies >= {(named, reply) for named in (True, False) for reply in ("sorry", "offer_person")}
 
 
 def test_only_one_call_a_day(db):

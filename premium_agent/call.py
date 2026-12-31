@@ -4,7 +4,7 @@ Later, the AI turns the customer's words into a `Heard` and turns each `Say`
 into a natural sentence. It never picks the step, and it never receives policy
 facts until this file puts them in a `Say`.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import Enum
 from typing import Protocol
@@ -37,6 +37,7 @@ class Kind(str, Enum):
     QUESTION = "question"            # detail: topic
     WANTS_PERSON = "wants_person"
     COMPLAINT = "complaint"
+    UPSET = "upset"                  # only with how the call sounds
     MIS_SOLD = "mis_sold"
     BEREAVED = "bereaved"
     STOP_CALLING = "stop_calling"
@@ -79,6 +80,7 @@ class Say:
     """What to say, plus the only facts the AI may use to say it."""
     intent: str
     facts: dict = field(default_factory=dict)
+    opening: str = ""                # "sorry" or "carry_on", when repeating a question
 
 
 class Actions(Protocol):
@@ -105,6 +107,9 @@ class Call:
         self._struck_this_turn = False       # one customer turn costs at most one try
         self._choice: date | str | None = None   # a date, or "link"
         self.spoken: set[str] = set()        # intents the customer has actually heard
+        self._last_said: Say | None = None
+        self._times_upset = 0
+        self._go_back_to: Say | None = None  # the question to repeat if an upset customer doesn't want a person
         self._chose_early: Heard | None = None   # picked how to pay before we asked why
         self._offered_person = False
         self._asked_payment_details = False
@@ -117,10 +122,21 @@ class Call:
     def start(self) -> Say:
         return Say("introduce", {"name": self.name})
 
+    def said(self, say: Say) -> None:
+        """Note what the customer has just heard."""
+        self.spoken = self.spoken | {say.intent}     # a new set, so undo works
+        self._last_said = say
+
     def new_turn(self, meanings: list[Heard]) -> list[Heard]:
         """Begin a customer turn. Returns the meanings to act on."""
         self._struck_this_turn = False
-        return clear_yes_only(meanings) if self.step is Step.INTRODUCE else meanings
+        # "You're rude, but send me the link": act on the request.
+        meanings = [h for h in meanings if h.kind is not Kind.UPSET] or meanings[:1]
+        if self.step is Step.INTRODUCE:
+            meanings = clear_yes_only(meanings)
+        if self._go_back_to:                 # settle the "yes" to a person before anything else can use it up
+            meanings = sorted(meanings, key=lambda h: (h.kind not in {*HANDOVER, Kind.STOP_CALLING}, h.kind is not Kind.YES))
+        return meanings
 
     def hear(self, heard: Heard) -> Say | None:
         if self.step is Step.ENDED:
@@ -136,6 +152,16 @@ class Call:
         if heard.kind in HANDOVER:
             intent = "condolences_handover" if heard.kind is Kind.BEREAVED else "handover"
             return self._handover(HANDOVER[heard.kind], intent)
+        go_back_to, self._go_back_to = self._go_back_to, None
+        if heard.kind is Kind.UPSET:
+            if say := self._upset():
+                return say
+            heard = Heard(Kind.UNCLEAR)          # we've apologised and offered a person already
+        if go_back_to:                           # this "yes" is to a person calling, never to a name or a payment
+            if heard.kind is Kind.YES:
+                return self._handover("accepted a call from a person")
+            if heard.kind in (Kind.NO, Kind.UNCLEAR):
+                return replace(go_back_to, opening="carry_on")
         # Before the name is confirmed, even "our record doesn't show it" would give something away.
         if heard.kind is Kind.ALREADY_PAID and self.name_confirmed or self._asked_payment_details:
             return self._already_paid(heard)
@@ -281,6 +307,16 @@ class Call:
         self.outcome, self.next_step = outcome, next_step
         self.last_step, self.step = self.step, Step.ENDED
         return say
+
+    def _upset(self) -> Say | None:
+        """Apologise once and repeat the question. The next time, offer a person."""
+        self._times_upset += 1
+        if self._times_upset == 1:
+            return replace(self._last_said, opening="sorry")
+        if self._times_upset == 2 and self._last_said.intent != "offer_person":
+            self._go_back_to = self._last_said
+            return Say("offer_person")
+        return None
 
     def _bad_time(self, h: Heard) -> Say:
         """Ask once for a better time, then end the call whatever the answer."""

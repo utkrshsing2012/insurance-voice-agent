@@ -78,6 +78,7 @@ def test_a_stopped_run_continues_without_repeating(paths, capsys):
     ("next Tuesday", [H("pay_by", day=BY_WORDS["I'll pay on the 10th"].expected[0].day)], "wrong payment date"),
     ("please don't ring me about this any more", [H("bad_time")], "missed stop_calling"),
     ("yep", [H("yes"), H("complaint")], "invented complaint"),
+    ("you are sounding very rude to me", [H("complaint")], "invented complaint"),
 ])
 def test_serious_mistakes(words, heard, mistake):
     assert mistake in " ".join(serious(BY_WORDS[words], heard)) and not right(BY_WORDS[words], heard)

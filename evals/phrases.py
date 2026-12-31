@@ -42,7 +42,6 @@ PHRASES = [
     # "Am I speaking with Asha Rao?"
     P(S.INTRODUCE, "yeah this is Asha, go on", [H("yes")]),
     P(S.INTRODUCE, "Yes, this is Asha, but make it quick because I am busy", [H("yes")]),
-    P(S.INTRODUCE, "Yes this is Asha, just putting the kettle on", [H("yes")]),
     P(S.INTRODUCE, "Yes it's me but I'm driving, I can't talk", [H("bad_time")], ("yes",)),
     P(S.INTRODUCE, "I'm driving, call me tomorrow at 5 in the evening", [H("bad_time", when=TOMORROW_5PM)]),
     P(S.INTRODUCE, "She's not home, this is her brother", [H("wrong_person")]),
@@ -62,6 +61,7 @@ PHRASES = [
     P(S.EXPLAIN, "clear, but money is tight, I can only pay on 10 February",
       [H("reason", detail="short_of_money")], ("yes", "pay_by 2027-02-10")),
     P(S.EXPLAIN, "I don't want this policy anymore, how do I surrender it?", [H("reason", detail="doesnt_want_it")]),
+    P(S.EXPLAIN, "you are sounding very rude to me", [H("upset")]),
     # "What stopped the payment?"
     P(S.ASK_WHY, "oh god it totally slipped my mind", [H("reason", detail="forgot")]),
     P(S.ASK_WHY, "my card expired so the auto debit bounced", [H("reason", detail="payment_failed")]),

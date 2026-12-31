@@ -39,7 +39,19 @@ APPROVED_ANSWERS = {
 }
 
 
+# Said before repeating a question. They must fit any step, so they mention nothing about the policy.
+OPENINGS = {
+    "sorry": "I'm sorry about how I sounded.",
+    "carry_on": "Okay, let's carry on.",
+}
+# These sound odd the second time, so a repeated question drops them.
+FIRST_TIME_ONLY = ("Hello, ", "Thank you. ", "No problem. ", "Understood. ")
+
+
 def to_text(say: Say) -> str:
-    if say.intent == "approved_answer":
-        return APPROVED_ANSWERS[say.facts["topic"]]
-    return LINES[say.intent].format(**say.facts)
+    line = APPROVED_ANSWERS[say.facts["topic"]] if say.intent == "approved_answer" else LINES[say.intent].format(**say.facts)
+    if not say.opening:
+        return line
+    for words in FIRST_TIME_ONLY:
+        line = line.removeprefix(words)
+    return f"{OPENINGS[say.opening]} {line}"

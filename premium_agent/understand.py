@@ -52,6 +52,8 @@ Kinds:
   or what the call is about; otherwise a few words, such as "policy number", "nominee" or "bank details".
 - wants_person: asks for a human. complaint: wants to complain about the insurer or service.
   Being impatient or rude ("stop wasting my time") while still answering or asking to pay is not a complaint.
+- upset: only unhappy with how this call sounds, such as rude, annoying or robotic, even if put as a question
+  ("why are you so rude?"). It is not a complaint unless they say they want to complain.
 - mis_sold: says the policy was sold with false or misleading information.
 - bereaved: says the customer has died. stop_calling: asks not to be phoned again.
   Being busy now is bad_time. "Stop" about anything else, such as rules or questions, is not stop_calling.

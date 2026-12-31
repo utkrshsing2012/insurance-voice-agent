@@ -133,7 +133,7 @@ class SavedCall:
 
     def start(self) -> Say:
         say = self.call.start()
-        self.call.spoken.add(say.intent)
+        self.call.said(say)
         self._save_turn("agent", _text(say))
         return say
 
@@ -159,7 +159,7 @@ class SavedCall:
                         break
                 if say:
                     self._save_turn("agent", _text(say))
-                    self.call.spoken = self.call.spoken | {say.intent}   # a new set, so undo works
+                    self.call.said(say)
                 self._save_progress()
         except Exception:
             self.call, self._n = before      # so the same turn can be retried

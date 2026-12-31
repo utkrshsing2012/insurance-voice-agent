@@ -3,6 +3,7 @@ from datetime import date, datetime
 
 import pytest
 
+from evals.checks import SECRETS
 from premium_agent.call import Heard, Kind, Step
 from premium_agent.provider import ModelUnavailable
 from premium_agent.rules import INDIA
@@ -40,7 +41,9 @@ def test_stop_calling_beats_everything_else():
 
 
 def saved(db):
-    return SavedCall(db, add_case(db, "Asha Rao", AMOUNT, DUE, LAST), NOW)
+    call = SavedCall(db, add_case(db, "Asha Rao", AMOUNT, DUE, LAST), NOW)
+    call.start()
+    return call
 
 
 def test_one_sentence_can_carry_a_reason_and_a_choice(db):
@@ -236,3 +239,72 @@ def test_admitting_to_be_someone_else_locks_the_details_again(db):
     call = explained(db)
     assert call.hear(H("wrong_person")).intent == "ask_better_time_for_customer"
     assert not call.call.name_confirmed and not call.call._facts
+
+
+def test_an_upset_customer_gets_an_apology_and_the_call_carries_on(db):
+    call = explained(db)
+    text = to_text(call.hear(H("upset")))
+    assert text.startswith("I'm sorry about how I sounded. Your premium of ₹12,500") and text.endswith("Is that clear?")
+    assert call.call.step is Step.EXPLAIN
+    assert call.hear(H("unclear")).intent == "explain_simply"      # the first failed try, not the second
+    assert call.hear(H("yes")).intent == "ask_why"
+
+
+def at_each_step(db):
+    """A call waiting for an answer at every step after the name."""
+    replies = [H("yes"), H("yes"), H("reason", detail="forgot"), H("pay_now"), H("yes")]
+    for n in range(1, len(replies) + 1):
+        call = saved(db)
+        for reply in replies[:n]:
+            call.hear(reply)
+        yield call
+
+
+def test_upset_again_is_offered_a_person_at_every_step(db):
+    def count(table):
+        return db.execute(f"SELECT count(*) n FROM {table}").fetchone()["n"]
+    for answer in ("yes", "no", "unclear", "upset"):
+        for call in at_each_step(db):
+            step, asked, links = call.call.step, call.call._last_said, count("payment_links")
+            assert call.hear(H("upset")).intent == asked.intent
+            assert call.hear(H("upset")).intent == "offer_person"
+            say = call.hear(H(answer))
+            assert count("payment_links") == links                 # "yes" to a person never agrees to pay
+            if answer == "yes":
+                assert say.intent == "handover" and call.call.outcome == "handed_over"
+            else:
+                assert (say.intent, say.facts, call.call.step) == (asked.intent, asked.facts, step)
+                assert say.opening == "carry_on"
+
+
+def test_upset_before_the_name_reveals_nothing_and_confirms_nothing(db):
+    for answer in ("yes", "no"):
+        call = saved(db)
+        says = [call.start(), call.hear(H("upset")), call.hear(H("upset")), call.hear(H(answer))]
+        assert says[1].opening == "sorry" and to_text(says[1]).endswith("Am I speaking with Asha Rao?")
+        assert says[2].intent == "offer_person"
+        assert not call.call.name_confirmed and not call.call._facts
+        assert not SECRETS.search(" ".join(map(to_text, says)))
+    assert call.hear(H("yes")).intent == "explain"                 # now it is the name they say yes to
+
+
+def test_a_yes_to_a_person_never_confirms_the_name_whatever_else_is_said(db):
+    for turn in ([H("question", detail="who_is_calling"), H("yes")], [H("unclear"), H("yes")]):
+        call = saved(db)
+        call.hear(H("upset"))
+        call.hear(H("upset"))
+        assert call.hear(turn).intent == "handover" and not call.call.name_confirmed
+
+
+def test_upset_with_something_to_act_on_is_not_held_up(db):
+    assert explained(db).hear([H("upset"), H("reason", detail="forgot")]).intent == "offer_options"
+
+
+@pytest.mark.parametrize("kind", ["complaint", "wants_person"])
+def test_a_complaint_or_asking_for_a_person_still_hands_over(db, kind):
+    for before in ([], [H("upset")]):
+        call = explained(db)
+        for heard in before:
+            call.hear(heard)
+        assert call.hear(understood(form("upset"), form(kind))).intent == "handover"
+        assert call.call.outcome == "handed_over"
