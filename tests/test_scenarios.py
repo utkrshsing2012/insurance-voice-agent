@@ -14,7 +14,7 @@ def test_customer(db, s):
 
     assert row["outcome"] == s.outcome
     assert row["next_step"] and row["ended_at"]
-    assert row["verified"] is s.verified
+    assert row["name_confirmed"] is s.name_confirmed
     assert row["reason"] == s.reason
     if s.step:
         assert row["step"] == s.step
@@ -34,11 +34,11 @@ def test_customer(db, s):
     for intent in s.must_say:
         assert intent in intents
 
-    # Privacy: nothing about the policy before identity is confirmed.
+    # Privacy: nothing about the policy before the name is confirmed.
     for say, verified in said:
         if not verified:
             assert not SECRET_FACTS & say.facts.keys()
-    if not s.verified:
+    if not s.name_confirmed:
         words = " ".join(t["text"] for t in db.execute(
             "SELECT text FROM turns WHERE call_id = %s AND speaker = 'agent'", (call.id,)))
         assert not [w for w in SECRET_WORDS if w in words]

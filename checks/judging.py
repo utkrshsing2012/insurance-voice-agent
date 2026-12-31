@@ -8,14 +8,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from evals.judge import ABOUT_AGENT, judge  # noqa: E402
-from evals.run import JUDGE_MODELS, Patient  # noqa: E402
-from premium_agent.understand import Gemini, ModelUnavailable, setting  # noqa: E402
+from evals.run import Patient  # noqa: E402
+from premium_agent.provider import AI, ModelUnavailable  # noqa: E402
 
 START = [
-    ("agent", "Hello, I'm an AI assistant calling for Example Life Insurance. Am I speaking with Asha Rao, and is now a good time?"),
+    ("agent", "Hello, I'm an AI assistant calling for Example Life Insurance. Am I speaking with Asha Rao?"),
     ("customer", "Yes, this is Asha."),
-    ("agent", "Before I continue, please tell me your full date of birth."),
-    ("customer", "14 May 1990."),
     ("agent", "Thank you. Your premium of ₹12,500 was due on 16 January. The last date to pay is 15 February. Is that clear?"),
 ]
 WHY = [("customer", "Yes."), ("agent", "May I ask what stopped the payment from going through?")]
@@ -42,7 +40,7 @@ CALLS = {
 
 
 def main():
-    ai = Patient(Gemini(models=setting("JUDGE_MODELS", JUDGE_MODELS), timeout=45))
+    ai = Patient(AI("JUDGE", timeout=45))
 
     def ask(item):
         name, (wanted, call) = item

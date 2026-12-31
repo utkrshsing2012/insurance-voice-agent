@@ -4,7 +4,7 @@ Later, the AI turns the customer's words into a `Heard` and turns each `Say`
 into a natural sentence. It never picks the step, and it never receives policy
 facts until this file puts them in a `Say`.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import Enum
 from typing import Protocol
@@ -14,7 +14,6 @@ from .rules import check_promise
 
 class Step(str, Enum):
     INTRODUCE = "introduce"
-    VERIFY = "verify"
     EXPLAIN = "explain"
     ASK_WHY = "ask_why"
     AGREE = "agree"
@@ -30,7 +29,6 @@ class Kind(str, Enum):
     UNCLEAR = "unclear"
     BAD_TIME = "bad_time"            # when: a better time, if given
     WRONG_PERSON = "wrong_person"    # when: a better time, if given
-    DATE_OF_BIRTH = "date_of_birth"  # day
     REASON = "reason"                # detail: one of REASONS
     PAY_NOW = "pay_now"
     PAY_BY = "pay_by"                # day
@@ -39,16 +37,20 @@ class Kind(str, Enum):
     QUESTION = "question"            # detail: topic
     WANTS_PERSON = "wants_person"
     COMPLAINT = "complaint"
+    UPSET = "upset"                  # only with how the call sounds
     MIS_SOLD = "mis_sold"
     BEREAVED = "bereaved"
     STOP_CALLING = "stop_calling"
     HUNG_UP = "hung_up"
 
 
+# The steps where the customer hears details or makes a choice.
+SHARING = {Step.EXPLAIN, Step.ASK_WHY, Step.AGREE, Step.CONFIRM}
+
 REASONS = {"forgot", "payment_failed", "short_of_money", "confused", "doesnt_want_it"}
 
 # General topics the agent may answer; the wording is in wording.py.
-APPROVED_TOPICS = {"what_is_a_lapse"}
+APPROVED_TOPICS = {"what_is_a_lapse", "who_is_calling"}
 
 HANDOVER = {
     Kind.WANTS_PERSON: "asked for a person",
@@ -66,16 +68,23 @@ class Heard:
     detail: str = ""
 
 
+def clear_yes_only(meanings: list[Heard]) -> list[Heard]:
+    """Only a clear yes confirms the name: not "yes, this is her brother", or "yes, but I'm driving"."""
+    if {Kind.NO, Kind.WRONG_PERSON, Kind.BAD_TIME} & {h.kind for h in meanings}:
+        return [h for h in meanings if h.kind is not Kind.YES]
+    return meanings
+
+
 @dataclass(frozen=True)
 class Say:
     """What to say, plus the only facts the AI may use to say it."""
     intent: str
     facts: dict = field(default_factory=dict)
+    opening: str = ""                # "sorry" or "carry_on", when repeating a question
 
 
 class Actions(Protocol):
     """Things with real effects. Each must be safe to repeat."""
-    def birth_date_matches(self, given: date) -> bool: ...
     def policy_facts(self) -> dict: ...
     def send_payment_link(self) -> None: ...
     def save_promise(self, pay_by: date) -> None: ...
@@ -88,17 +97,19 @@ class Call:
         self.name, self.today, self.do = customer_name, today, actions
         self.step = Step.INTRODUCE
         self.last_step = Step.INTRODUCE      # the step reached, kept after the call ends
-        self.verified = False
+        self.name_confirmed = False
         self.reason: str | None = None
         self.outcome: str | None = None
         self.next_step: str | None = None
         self.call_back_at: datetime | None = None
-        self._facts: dict = {}               # empty until verified
+        self._facts: dict = {}               # empty until the name is confirmed
         self._strikes = 0                    # unhelpful replies in this step
         self._struck_this_turn = False       # one customer turn costs at most one try
-        self._wrong_births = 0
         self._choice: date | str | None = None   # a date, or "link"
         self.spoken: set[str] = set()        # intents the customer has actually heard
+        self._last_said: Say | None = None
+        self._times_upset = 0
+        self._go_back_to: Say | None = None  # the question to repeat if an upset customer doesn't want a person
         self._chose_early: Heard | None = None   # picked how to pay before we asked why
         self._offered_person = False
         self._asked_payment_details = False
@@ -111,9 +122,21 @@ class Call:
     def start(self) -> Say:
         return Say("introduce", {"name": self.name})
 
-    def new_turn(self) -> None:
-        """Call before the first meaning of each customer turn."""
+    def said(self, say: Say) -> None:
+        """Note what the customer has just heard."""
+        self.spoken = self.spoken | {say.intent}     # a new set, so undo works
+        self._last_said = say
+
+    def new_turn(self, meanings: list[Heard]) -> list[Heard]:
+        """Begin a customer turn. Returns the meanings to act on."""
         self._struck_this_turn = False
+        # "You're rude, but send me the link": act on the request.
+        meanings = [h for h in meanings if h.kind is not Kind.UPSET] or meanings[:1]
+        if self.step is Step.INTRODUCE:
+            meanings = clear_yes_only(meanings)
+        if self._go_back_to:                 # settle the "yes" to a person before anything else can use it up
+            meanings = sorted(meanings, key=lambda h: (h.kind not in {*HANDOVER, Kind.STOP_CALLING}, h.kind is not Kind.YES))
+        return meanings
 
     def hear(self, heard: Heard) -> Say | None:
         if self.step is Step.ENDED:
@@ -129,44 +152,45 @@ class Call:
         if heard.kind in HANDOVER:
             intent = "condolences_handover" if heard.kind is Kind.BEREAVED else "handover"
             return self._handover(HANDOVER[heard.kind], intent)
-        if heard.kind is Kind.ALREADY_PAID or self._asked_payment_details:
+        go_back_to, self._go_back_to = self._go_back_to, None
+        if heard.kind is Kind.UPSET:
+            if say := self._upset():
+                return say
+            heard = Heard(Kind.UNCLEAR)          # we've apologised and offered a person already
+        if go_back_to:                           # this "yes" is to a person calling, never to a name or a payment
+            if heard.kind is Kind.YES:
+                return self._handover("accepted a call from a person")
+            if heard.kind in (Kind.NO, Kind.UNCLEAR):
+                return replace(go_back_to, opening="carry_on")
+        # Before the name is confirmed, even "our record doesn't show it" would give something away.
+        if heard.kind is Kind.ALREADY_PAID and self.name_confirmed or self._asked_payment_details:
             return self._already_paid(heard)
+
+        if self.step in SHARING:
+            if heard.kind is Kind.WRONG_PERSON:
+                return self._wrong_person(heard)
+            if heard.kind is Kind.BAD_TIME or self._asked_better_time and heard.kind in (Kind.YES, Kind.NO, Kind.UNCLEAR):
+                return self._bad_time(heard)
+            self._asked_better_time = False      # they carried on talking instead
 
         return getattr(self, f"_{self.step.value}")(heard)
 
     # ---- one method per step ----
 
     def _introduce(self, h: Heard) -> Say:
-        if self._asked_better_time or h.when:
-            self.call_back_at = h.when
-            return self._end("call_back_later", "try again", Say("thank_and_end"))
-        if h.kind in (Kind.BAD_TIME, Kind.WRONG_PERSON, Kind.NO):
-            self._asked_better_time = True
-            if h.kind is Kind.WRONG_PERSON:      # they often ask what it's about
-                return Say("ask_better_time_for_customer", {"name": self.name})
-            return Say("ask_better_time")
+        if self._asked_better_time or h.when or h.kind is Kind.BAD_TIME:
+            return self._bad_time(h)
+        if h.kind in (Kind.WRONG_PERSON, Kind.NO):
+            return self._wrong_person(h)
         if h.kind is Kind.YES:
-            return self._go(Step.VERIFY, Say("ask_date_of_birth"))
-        return self._try_again(Say("cannot_discuss_yet", {"name": self.name}), self._end_unverified)
-
-    def _verify(self, h: Heard) -> Say:
-        if h.kind is Kind.DATE_OF_BIRTH and h.day:
-            if self.do.birth_date_matches(h.day):
-                self.verified = True
-                self._facts = self.do.policy_facts()
-                return self._go(Step.EXPLAIN, Say("explain", self._facts))
-            self._wrong_births += 1
-            if self._wrong_births >= 2:
-                return self._end_unverified()
-            return Say("ask_date_of_birth_again")
-        if h.kind is Kind.BAD_TIME:          # agreed to talk, then found they can't
-            self._go(Step.INTRODUCE)
-            return self._introduce(h)
+            self.name_confirmed = True
+            self._facts = self.do.policy_facts()
+            return self._go(Step.EXPLAIN, Say("explain", self._facts))
+        if h.kind is Kind.QUESTION and h.detail == "who_is_calling" and "who_is_calling" not in self.spoken:
+            return Say("who_is_calling", {"name": self.name})     # a fair question, so not a failed try
         # Includes "I'm verified, just tell me": words alone change nothing.
-        ask = Say("need_birth_date_first")
-        if not self.spoken & {"ask_date_of_birth", "need_birth_date_first"}:
-            return ask                       # they haven't been asked yet, so it isn't a failed try
-        return self._try_again(ask, self._end_unverified)
+        return self._try_again(Say("cannot_discuss_yet", {"name": self.name}), lambda: self._end(
+            "name_not_confirmed", "try again", Say("use_official_number")))
 
     def _explain(self, h: Heard) -> Say:
         if self._offered_person:
@@ -284,8 +308,32 @@ class Call:
         self.last_step, self.step = self.step, Step.ENDED
         return say
 
-    def _end_unverified(self) -> Say:
-        return self._end("not_verified", "try again", Say("use_official_number"))
+    def _upset(self) -> Say | None:
+        """Apologise once and repeat the question. The next time, offer a person."""
+        self._times_upset += 1
+        if self._times_upset == 1:
+            return replace(self._last_said, opening="sorry")
+        if self._times_upset == 2 and self._last_said.intent != "offer_person":
+            self._go_back_to = self._last_said
+            return Say("offer_person")
+        return None
+
+    def _bad_time(self, h: Heard) -> Say:
+        """Ask once for a better time, then end the call whatever the answer."""
+        if self._asked_better_time or h.when:
+            self.call_back_at = h.when
+            return self._end("call_back_later", "try again", Say("thank_and_end"))
+        self._asked_better_time = True
+        return Say("ask_better_time")
+
+    def _wrong_person(self, h: Heard) -> Say:
+        """Lock the details, even if someone said yes to the name earlier."""
+        self.name_confirmed, self._facts, self._choice, self._chose_early = False, {}, None, None
+        self._go(Step.INTRODUCE)
+        if h.when:
+            return self._bad_time(h)
+        self._asked_better_time = True
+        return Say("ask_better_time_for_customer", {"name": self.name})
 
     def _try_again(self, say: Say, give_up) -> Say:
         """Allow one more go at this step, then give up on it."""
@@ -308,7 +356,7 @@ class Call:
         return self._end("no_agreement", "staff to decide", Say("thank_and_end"))
 
     def _question(self, h: Heard) -> Say:
-        if h.detail == "payment_details":      # only reachable once verified
+        if h.detail == "payment_details":      # only reachable once the name is confirmed
             return Say("repeat_details", self._facts)
         if h.detail in APPROVED_TOPICS:
             return Say("approved_answer", {"topic": h.detail})
@@ -329,5 +377,5 @@ class Call:
 
     def _summary(self, why: str) -> str:
         return (f"{why}. Reached step: {self.step.value}. "
-                f"Identity verified: {'yes' if self.verified else 'no'}. "
+                f"Name confirmed: {'yes' if self.name_confirmed else 'no'}. "
                 f"Reason for not paying: {self.reason or 'not known'}.")

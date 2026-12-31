@@ -26,12 +26,13 @@ jobs:
       - name: Hold a short call inside the free plan's memory (no AI needed)
         run: |
           docker run -d --name agent --memory 512m --cpus 0.5 -p 10000:10000 \
-            -e PORT=10000 -e PUBLIC_HOST=agent.example -e GEMINI_API_KEY=not-a-real-key agent
+            -e PORT=10000 -e PUBLIC_HOST=agent.example \
+            -e AI_URL=https://ai.example/v1 -e AI_KEY=not-a-real-key -e AI_MODEL=none agent
           for try in $(seq 40); do curl -fs localhost:10000/health && break; sleep 1; done
           ask() { curl -fsS -H "Host: agent.example" -H "Origin: https://agent.example" -d "$2" "localhost:10000/$1"; }
           id=$(ask new '{}' | jq -r .id)
-          ask say "{\"id\":\"$id\",\"words\":\"yes\"}" | jq -e '.step == "verify" and .verified == false'
-          ask say "{\"id\":\"$id\",\"words\":\"14 May 1990\"}" | jq -e '.verified and (.reply | contains("12,500"))'
+          ask say "{\"id\":\"$id\",\"words\":\"ok\"}" | jq -e '.step == "introduce" and .name_confirmed == false'
+          ask say "{\"id\":\"$id\",\"words\":\"yes\"}" | jq -e '.name_confirmed and (.reply | contains("12,500"))'
           docker stats --no-stream agent
       - if: failure()
         run: docker logs agent

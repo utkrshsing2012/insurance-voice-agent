@@ -2,11 +2,10 @@
 -- bug or a step is retried, the database refuses a duplicate.
 
 CREATE TABLE customers (
-    id            SERIAL PRIMARY KEY,
-    name          TEXT NOT NULL,
-    date_of_birth DATE NOT NULL,
-    phone         TEXT NOT NULL,
-    do_not_call   BOOLEAN NOT NULL DEFAULT FALSE
+    id          SERIAL PRIMARY KEY,
+    name        TEXT NOT NULL,
+    phone       TEXT NOT NULL,
+    do_not_call BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE TABLE policies (
@@ -27,17 +26,17 @@ CREATE TABLE cases (
 );
 
 CREATE TABLE calls (
-    id           SERIAL PRIMARY KEY,
-    case_id      INT NOT NULL REFERENCES cases,
-    call_date    DATE NOT NULL,
-    started_at   TIMESTAMPTZ NOT NULL,
-    ended_at     TIMESTAMPTZ,
-    step         TEXT NOT NULL DEFAULT 'introduce',
-    verified     BOOLEAN NOT NULL DEFAULT FALSE,
-    reason       TEXT,
-    outcome      TEXT,
-    next_step    TEXT,
-    call_back_at TIMESTAMPTZ,
+    id             SERIAL PRIMARY KEY,
+    case_id        INT NOT NULL REFERENCES cases,
+    call_date      DATE NOT NULL,
+    started_at     TIMESTAMPTZ NOT NULL,
+    ended_at       TIMESTAMPTZ,
+    step           TEXT NOT NULL DEFAULT 'introduce',
+    name_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+    reason         TEXT,
+    outcome        TEXT,
+    next_step      TEXT,
+    call_back_at   TIMESTAMPTZ,
     UNIQUE (case_id, call_date)              -- at most one call a day
 );
 
