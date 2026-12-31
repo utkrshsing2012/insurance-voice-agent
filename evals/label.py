@@ -31,7 +31,7 @@ def agreement(records: list[dict], labels: dict) -> str:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--name", default="latest")
+    p.add_argument("--name", required=True)
     folder = RESULTS / p.parse_args().name
     records = load(folder)
     if not records:
