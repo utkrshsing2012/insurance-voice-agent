@@ -11,5 +11,7 @@ services:
     envVars:
       - key: GEMINI_API_KEY
         sync: false            # Render asks for it; never put it here
+      - key: GROQ_API_KEY
+        sync: false            # the backup AI
       - key: AI_REPLIES_PER_DAY
         value: "300"

@@ -21,7 +21,7 @@ from premium_agent.call import Heard, Kind, Step
 from premium_agent.demo import earlier_missed_call
 from premium_agent.scenarios import AMOUNT, BORN, DUE, LAST, NOW
 from premium_agent.store import SavedCall, add_case, connect, create_tables
-from premium_agent.understand import DAILY_LIMIT, Gemini, ModelUnavailable, setting
+from premium_agent.understand import DAILY_LIMIT, AI, ModelUnavailable, setting
 from premium_agent.wording import to_text
 
 from . import customers, judge
@@ -169,9 +169,9 @@ def main():
         return [r for r in load(folder) if (r["customer"], r["run"]) in wanted]
 
     if not args.report:
-        agent_ai = Patient(Gemini())
-        customer_ai = Patient(Gemini(models=setting("CUSTOMER_MODELS", CUSTOMER_MODELS), timeout=15))
-        judge_ai = Patient(Gemini(models=setting("JUDGE_MODELS", JUDGE_MODELS), timeout=45), waits=(10,))
+        agent_ai = Patient(AI())
+        customer_ai = Patient(AI(models=setting("CUSTOMER_MODELS", CUSTOMER_MODELS), timeout=15))
+        judge_ai = Patient(AI(models=setting("JUDGE_MODELS", JUDGE_MODELS), timeout=45), waits=(10,))
         done = {(r["customer"], r["run"]): r for r in chosen()}
         lost = threading.Event()             # set once the models stop answering
         with tempfile.TemporaryDirectory() as temp:

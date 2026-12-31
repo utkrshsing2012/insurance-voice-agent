@@ -61,6 +61,7 @@ speech into text, so there you type and still hear the agent. The browser does t
 your voice to its maker (Google or Apple) to do it.
 
 The agent needs a free Gemini key in a file called `.env`: `GEMINI_API_KEY=...`
+Add `GROQ_API_KEY=...` too, and Groq takes over when Gemini's daily limit runs out.
 Never commit that file, and never enter real customer details: Google uses free-tier data.
 To change models, add `MODELS=first-model,backup-model` to `.env`.
 
@@ -91,7 +92,7 @@ runs out, run the same command the next day and it continues. Use a new name aft
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/utkrshsing2012/premium-voice-agent)
 
-Render reads `render.yaml` and asks for a Gemini key. Online, each visitor gets a separate call, which is deleted
+Render reads `render.yaml` and asks for the Gemini and Groq keys. Online, each visitor gets a separate call, which is deleted
 after about 15 idle minutes. AI replies are limited to 60 per visitor and
 300 in total a day, so one person can't use up the free allowance. Free servers sleep when unused, so the first
 visit can take about a minute.

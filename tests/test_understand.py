@@ -9,7 +9,7 @@ from premium_agent.call import Heard, Kind, Step
 from premium_agent.rules import INDIA
 from premium_agent.scenarios import AMOUNT, BORN, DUE, LAST, NOW, H
 from premium_agent.store import SavedCall, add_case
-from premium_agent.understand import Gemini, ModelUnavailable, Understood, build_prompt, to_heard
+from premium_agent.understand import AI, ModelUnavailable, Understood, build_prompt, to_heard
 from premium_agent.web import Chat
 
 
@@ -40,7 +40,7 @@ def test_stop_calling_beats_everything_else():
 
 
 def ai(handler, models="a,b"):
-    return Gemini("test-key", models, httpx.Client(transport=httpx.MockTransport(handler)))
+    return AI("test-key", models, httpx.Client(transport=httpx.MockTransport(handler)))
 
 
 def ok(*meanings):
@@ -221,3 +221,37 @@ def test_daily_limit_is_named():
     limit = httpx.Response(429, json={"error": {"details": [{"violations": [{"quotaId": "RequestsPerDay-FreeTier"}]}]}})
     with pytest.raises(ModelUnavailable, match="daily free limit"):
         ai(lambda r: limit).understand(Step.INTRODUCE, "Hello", "yes, who is this?", NOW)
+
+
+def two_companies(gemini, groq, seen=None):
+    def handler(request):
+        if seen is not None:
+            seen.append(request)
+        return groq if request.url.host == "api.groq.com" else gemini
+    return AI("gemini-key", "a,openai/gpt-oss-20b", httpx.Client(transport=httpx.MockTransport(handler)), groq_key="groq-key")
+
+
+def test_groq_takes_over_and_the_empty_model_rests():
+    seen = []
+    limit = httpx.Response(429, json={"error": {"quotaId": "RequestsPerDay-FreeTier"}})
+    groq = httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"meanings": [form("pay_now")]})}}]})
+    both = two_companies(limit, groq, seen)
+    for _ in range(2):
+        got = both.understand(Step.AGREE, "How?", "send me the link", NOW)
+        assert got.model == "openai/gpt-oss-20b" and got.heard == [H("pay_now")]
+    assert [r.url.host for r in seen].count("api.groq.com") == 2 and len(seen) == 3    # Gemini wasn't asked twice
+    for request in seen:                                 # each company only ever sees its own key
+        text = str(dict(request.headers)) + str(request.url) + request.content.decode()
+        assert ("groq-key" in text) == (request.url.host == "api.groq.com") == ("gemini-key" not in text)
+    schema = json.loads(seen[-1].content)["response_format"]["json_schema"]["schema"]
+    assert schema["additionalProperties"] is False and "maxItems" not in json.dumps(schema)
+    assert schema["properties"]["meanings"]["items"]["additionalProperties"] is False
+
+
+def test_a_refused_gemini_key_still_leaves_groq():
+    groq = httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"meanings": [form("pay_now")]})}}]})
+    assert two_companies(httpx.Response(403), groq).understand(Step.AGREE, "How?", "the link please", NOW).model.startswith("openai/")
+
+
+def test_groq_is_skipped_without_a_key():
+    assert AI("gemini-key", "a,openai/gpt-oss-20b").models == ["a"]

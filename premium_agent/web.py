@@ -19,7 +19,7 @@ from pathlib import Path
 from .call import Heard, Kind, Step
 from .scenarios import AMOUNT, BORN, DUE, LAST, NOW
 from .store import SavedCall, add_case, connect, create_tables
-from .understand import Gemini, ModelUnavailable, quick
+from .understand import AI, ModelUnavailable, quick
 from .wording import to_text
 
 PORT = 8321
@@ -262,7 +262,7 @@ def main():
     port = int(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("PORT", PORT))
     public_host = os.environ.get("PUBLIC_HOST") or os.environ.get("RENDER_EXTERNAL_HOSTNAME", "")
     allowance = Allowance(int(os.environ.get("AI_REPLIES_PER_DAY", 300))) if public_host else None
-    ai = Gemini(timeout=5)
+    ai = AI(timeout=5)
     with tempfile.TemporaryDirectory() as folder:
         db = connect(Path(folder))
         create_tables(db)

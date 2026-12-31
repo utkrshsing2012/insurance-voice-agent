@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from premium_agent.call import Kind, Step  # noqa: E402
 from premium_agent.rules import INDIA  # noqa: E402
 from premium_agent.scenarios import NOW, H  # noqa: E402
-from premium_agent.understand import Gemini, ModelUnavailable  # noqa: E402
+from premium_agent.understand import AI, ModelUnavailable  # noqa: E402
 
 GAP = 1.5     # seconds between requests
 ASKED = {
@@ -85,7 +85,7 @@ def matches(heard, wanted) -> bool:
 
 
 def main():
-    ai = Gemini()
+    ai = AI()
 
     def ask(i):
         time.sleep(i * GAP)

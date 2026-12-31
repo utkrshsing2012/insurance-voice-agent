@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # Tried in order. The second is used when the first is busy or out of quota.
 DEFAULT_MODELS = "gemini-3.5-flash-lite,gemini-3.1-flash-lite"
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
+GROQ_MODEL = "openai/gpt-oss-20b"
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 ALLOWED = [k.value for k in Kind if k is not Kind.HUNG_UP]   # hanging up isn't speech
 URGENT = (Kind.STOP_CALLING, Kind.BEREAVED, Kind.MIS_SOLD, Kind.COMPLAINT, Kind.WANTS_PERSON)
@@ -77,6 +79,8 @@ Use null for fields that don't apply. Never guess a date, time or payment detail
 
 
 DAILY_LIMIT = "daily free limit reached"
+DAILY_SIGNS = ("PerDay", "per day")      # how Gemini and Groq word it
+REST = 600                               # seconds before trying a model that hit its daily limit
 
 
 class ModelUnavailable(Exception):
@@ -155,6 +159,10 @@ BIRTH_START = r"(?:(?:its|it is|i was born on|born on|my (?:date of birth|birthd
 BIRTH_DATE = re.compile(BIRTH_START + rf"(?:(\d{{1,2}})(?:st|nd|rd|th)? (?:of )?{MONTH}|{MONTH} (\d{{1,2}})(?:st|nd|rd|th)?) (\d{{4}})")
 
 
+def is_groq(model: str) -> bool:
+    return "/" in model                          # "openai/gpt-oss-20b"; Gemini names have no slash
+
+
 def quick(step: Step, words: str) -> Understood | None:
     """Label a plain yes, no or birth date without the AI: instant, and free.
 
@@ -174,14 +182,30 @@ def quick(step: Step, words: str) -> Understood | None:
     return Understood([heard], "matched by code, no AI", 0.0) if heard else None
 
 
-class Gemini:
-    def __init__(self, key: str | None = None, models: str | None = None,
-                 client: httpx.Client | None = None, timeout: float = 8):
+def strict(schema):
+    """Groq's strict mode wants closed objects and doesn't take list lengths; to_heard checks those."""
+    if isinstance(schema, list):
+        return [strict(x) for x in schema]
+    if not isinstance(schema, dict):
+        return schema
+    result = {k: strict(v) for k, v in schema.items() if k not in ("minItems", "maxItems")}
+    return result | {"additionalProperties": False} if "properties" in result else result
+
+
+class AI:
+    """Asks the free models in turn: Gemini first, then Groq if its key is set."""
+
+    def __init__(self, key: str | None = None, models: str | None = None, client: httpx.Client | None = None,
+                 timeout: float = 8, groq_key: str | None = None):
         self.key = key or setting("GEMINI_API_KEY")
-        if not self.key:
-            raise SystemExit("No GEMINI_API_KEY found. Add it to the .env file.")
-        self.models = [m.strip() for m in (models or setting("MODELS", DEFAULT_MODELS)).split(",")]
+        self.groq_key = groq_key or (None if key else setting("GROQ_API_KEY"))   # tests pass their own keys
+        chosen = models or setting("MODELS", f"{DEFAULT_MODELS},{GROQ_MODEL}")
+        names = [m.strip() for m in chosen.split(",") if m.strip()]
+        self.models = [m for m in names if (self.groq_key if is_groq(m) else self.key)]
+        if not self.models:
+            raise SystemExit("No AI key found. Add GEMINI_API_KEY or GROQ_API_KEY to the .env file.")
         self.client = client or httpx.Client(timeout=timeout)
+        self.resting: dict[str, float] = {}              # models out of quota, and when to try them again
 
     def understand(self, step: Step, agent_said: str, words: str, now: datetime) -> Understood:
         if simple := quick(step, words):
@@ -190,32 +214,46 @@ class Gemini:
         answer, model = self.ask(INSTRUCTIONS, build_prompt(step, agent_said, words, now), SCHEMA)
         return Understood(to_heard(answer, now), model, time.monotonic() - started)
 
-    def ask(self, instructions: str, prompt: str, schema: dict) -> tuple[dict, str]:
-        """Return the filled-in form and the name of the model that answered."""
-        body = {
+    def send(self, model: str, instructions: str, prompt: str, schema: dict) -> httpx.Response:
+        if is_groq(model):
+            return self.client.post(GROQ_URL, headers={"Authorization": f"Bearer {self.groq_key}"}, json={
+                "model": model, "reasoning_effort": "low",
+                "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": prompt}],
+                "response_format": {"type": "json_schema", "json_schema": {
+                    "name": "answer", "strict": True, "schema": strict(schema)}}})
+        return self.client.post(URL.format(model), headers={"x-goog-api-key": self.key}, json={
             "systemInstruction": {"parts": [{"text": instructions}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema},
-        }
-        problem = ""
-        for model in self.models * 2:                    # each model gets two chances
+            "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema}})
+
+    def ask(self, instructions: str, prompt: str, schema: dict) -> tuple[dict, str]:
+        """Return the filled-in form and the name of the model that answered."""
+        problem, refused = "", set()
+        awake = [m for m in self.models if self.resting.get(m, 0) <= time.monotonic()]
+        for model in (awake or self.models) * 2:         # each model gets two chances
+            if model in refused:
+                continue
             try:
-                reply = self.client.post(URL.format(model), json=body, headers={"x-goog-api-key": self.key})
+                reply = self.send(model, instructions, prompt, schema)
             except httpx.HTTPError as error:
                 problem = f"{model}: {type(error).__name__}"
                 continue
             if reply.status_code != 200:
                 problem = f"{model}: HTTP {reply.status_code}"
-                if reply.status_code == 429 and "PerDay" in reply.text:
+                if reply.status_code == 429 and any(sign in reply.text for sign in DAILY_SIGNS):
                     problem = f"{model}: {DAILY_LIMIT}"
+                    self.resting[model] = time.monotonic() + REST
+                    refused.add(model)
                 if reply.status_code in (400, 401, 403):
-                    break                                # retrying can't fix these
+                    refused.add(model)                   # retrying can't fix these
                 continue
             try:
-                parts = reply.json()["candidates"][0]["content"]["parts"]
-                answer = json.loads("".join(p.get("text", "") for p in parts if not p.get("thought")))
-            except (KeyError, IndexError, ValueError):
+                if is_groq(model):
+                    text = reply.json()["choices"][0]["message"]["content"]
+                else:
+                    parts = reply.json()["candidates"][0]["content"]["parts"]
+                    text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+                return json.loads(text), model
+            except (KeyError, IndexError, ValueError, TypeError):
                 problem = f"{model}: unreadable answer"
-                continue
-            return answer, model
         raise ModelUnavailable(problem)
