@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Overdue premium agent</title><style>
+<title>Insurance Voice Agent</title><style>
 :root{color-scheme:light dark;--bg:#f5f6f4;--card:#fff;--ink:#1c2421;--soft:#5d6964;--line:#d9dedb;--me:#1f5f4a;--metext:#fff;--ok:#1f7a4d;--no:#a4501a}
 @media(prefers-color-scheme:dark){:root{--bg:#141816;--card:#1d2320;--ink:#e8edea;--soft:#9ba8a2;--line:#333c38;--me:#2b7359;--ok:#6fd0a0;--no:#eba26d}}
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,system-ui,sans-serif}
@@ -16,7 +16,7 @@ button{cursor:pointer}button.go{background:var(--me);color:var(--metext);border:
 ol{list-style:none;display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0}li{padding:2px 9px;border:1px solid var(--line);border-radius:99px;font-size:13px;color:var(--soft)}li.on{background:var(--me);color:var(--metext);border-color:var(--me)}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}select{flex:1;min-width:0}dl{margin:0;font-size:13px;overflow-wrap:anywhere}dt{color:var(--soft)}dd{margin:0 0 6px}.small{font-size:13px}
 @media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}</style></head><body><main>
-<section><h1>Overdue premium agent</h1><p id="intro">Practice phone call with made-up data. You play the customer, and the agent speaks first.</p>
+<section><h1>Insurance Voice Agent</h1><p id="intro">Practice call about a missed premium, with made-up data. You play the customer, and the agent speaks first.</p>
 <div class="row" id="pick" hidden><select id="calls" aria-label="Choose a call"></select><button class="go" id="play">Play</button></div>
 <div id="log" aria-live="polite"></div>
 <div id="live"><button class="go" id="talk">Start the call</button><p id="status" role="status"></p>
@@ -107,7 +107,7 @@ async function start(){finish();const mine=run,call=CALLS[$("calls").value];$("l
     show(t.state);if(t.state.reply)await speak(t.state.reply);if(mine!==run)return;await new Promise(r=>setTimeout(r,350));if(mine!==run)return}
   finish()}
 if(replay){$("live").hidden=$("privacy").hidden=$("tips").hidden=true;$("pick").hidden=false;$("who").textContent="The customer";$("undh").textContent="What it means";$("new").textContent="Play again";$("hang").textContent="Stop";$("hang").disabled=true;
-  $("intro").innerHTML='Choose a customer and listen to the call. The customer lines and their meanings are scripted. The replies, steps and saved results were recorded from the real rules and database. <a href="https://github.com/utkrshsing2012/premium-voice-agent">Get the code</a> to talk to it yourself.';
+  $("intro").innerHTML='Choose a customer and listen to the call. The customer lines and their meanings are scripted. The replies, steps and saved results were recorded from the real rules and database. <a href="https://github.com/utkrshsing2012/insurance-voice-agent">Get the code</a> to talk to it yourself.';
   $("calls").append(...CALLS.map((c,i)=>new Option((i+1)+". "+c.title,i)));$("calls").value=11;$("play").onclick=start;$("calls").onchange=finish;$("play").disabled=false}
 else{lock();if(micOff)$("status").textContent="This browser can't turn speech into text. You can type and still hear the agent, or use Chrome, Edge or Safari to talk."}
 </script></body></html>

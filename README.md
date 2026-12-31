@@ -1,11 +1,13 @@
-# Overdue premium agent
+# Insurance Voice Agent
 
-An agent that contacts life insurance customers who missed a premium, finds out why,
-and agrees a next step. The AI can suggest, but only code can decide or act.
+A voice agent for insurance calls. AI listens, code decides.
+
+The first use case is missed premiums: it contacts life insurance customers who missed one, finds out why,
+and agrees a next step.
 
 Personal project: all customers, policies and payments are made up.
 
-**[Listen to 15 recorded calls](https://utkrshsing2012.github.io/premium-voice-agent/)** in your browser. Nothing to install.
+**[Listen to 15 recorded calls](https://utkrshsing2012.github.io/insurance-voice-agent/)** in your browser. Nothing to install.
 
 **Status:** you can talk to the agent in a browser, and it answers out loud. Real phone calls aren't built yet.
 
@@ -89,7 +91,7 @@ runs out, run the same command the next day and it continues. Use a new name aft
 
 ## Put it online
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/utkrshsing2012/premium-voice-agent)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/utkrshsing2012/insurance-voice-agent)
 
 Render reads `render.yaml` and asks for a Gemini key. Online, each visitor gets a separate call, which is deleted
 after about 15 idle minutes. AI replies are limited to 60 per visitor and
