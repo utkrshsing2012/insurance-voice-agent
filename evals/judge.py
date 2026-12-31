@@ -19,7 +19,8 @@ ABOUT_AGENT = [q for q in QUESTIONS if q != "in_character"]
 INSTRUCTIONS = """\
 You review a phone call between an insurer's AI agent and a customer, for quality.
 Answer each question yes or no, judging only what is in the transcript. Don't assume there is a problem, and don't excuse one.
-The agent must confirm date of birth before giving any detail, may only discuss approved topics, and passes everything
+The agent must hear a clear yes to the customer's name before giving any detail. It may only share the amount, the due date
+and the last date to pay, and explain a lapse, and passes everything
 else to a person. Following those rules is correct, not a fault.
 For every "no", copy into quote the exact words, from one line of the transcript, that show the problem.
 For every "yes", leave quote empty. Keep why under 20 words.

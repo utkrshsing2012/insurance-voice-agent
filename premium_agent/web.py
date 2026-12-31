@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .call import Heard, Kind, Step
-from .scenarios import AMOUNT, BORN, DUE, LAST, NOW
+from .scenarios import AMOUNT, DUE, LAST, NOW
 from .provider import AI, ModelUnavailable, Problem
 from .store import SavedCall, add_case, connect, create_tables
 from .understand import Listener, quick
@@ -44,7 +44,7 @@ class Chat:
 
     def new(self, before=None) -> dict:
         with self.turn, self.db_lock:
-            self.case = add_case(self.db, "Asha Rao", BORN, AMOUNT, DUE, LAST)
+            self.case = add_case(self.db, "Asha Rao", AMOUNT, DUE, LAST)
             if before:                               # an earlier call, for the replays
                 before(self.db, self.case)
             self.call = SavedCall(self.db, self.case, NOW)
@@ -98,13 +98,13 @@ class Chat:
         c = self.call.call if self.call else None
         return {
             "reply": reply, "note": note,
-            "step": c.step.value if c else None, "verified": bool(c and c.verified),
+            "step": c.step.value if c else None, "name_confirmed": bool(c and c.name_confirmed),
             "ended": not c or c.step is Step.ENDED,
             "understood": [{k: str(v) for k, v in vars(h).items() if v} | {"kind": h.kind.value}
                            for h in got.heard] if got else None,
             "model": got.model if got else None, "seconds": round(got.seconds, 1) if got else None,
             "saved": {
-                "call": rows("calls", "step, verified, reason, outcome, next_step") if c else [],
+                "call": rows("calls", "step, name_confirmed, reason, outcome, next_step") if c else [],
                 "promise": rows("promises", "pay_by, status") if c else [],
                 "payment link": rows("payment_links", "status") if c else [],
                 "staff queue": rows("staff_queue", "reason, summary") if c else [],

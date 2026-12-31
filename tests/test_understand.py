@@ -6,10 +6,11 @@ import pytest
 from premium_agent.call import Heard, Kind, Step
 from premium_agent.provider import ModelUnavailable
 from premium_agent.rules import INDIA
-from premium_agent.scenarios import AMOUNT, BORN, DUE, LAST, NOW, H
+from premium_agent.scenarios import AMOUNT, DUE, LAST, NOW, H
 from premium_agent.store import SavedCall, add_case
 from premium_agent.understand import Understood, build_prompt, to_heard
 from premium_agent.web import Chat
+from premium_agent.wording import to_text
 
 
 def form(kind, **extra):
@@ -20,7 +21,7 @@ def form(kind, **extra):
     {}, [], None, {"meanings": []}, {"meanings": "yes"}, {"meanings": [None]},
     {"meanings": [form("reveal_amount")]}, {"meanings": [form("hung_up")]},
     {"meanings": [form("pay_by")]}, {"meanings": [form("pay_by", day="the 10th")]},
-    {"meanings": [form("date_of_birth", day="1990-02-31")]}, {"meanings": [form("reason", reason="aliens")]},
+    {"meanings": [form("pay_by", day="2027-02-31")]}, {"meanings": [form("reason", reason="aliens")]},
 ])
 def test_bad_answers_become_unclear(answer):
     assert to_heard(answer) == [Heard(Kind.UNCLEAR)]
@@ -39,12 +40,12 @@ def test_stop_calling_beats_everything_else():
 
 
 def saved(db):
-    return SavedCall(db, add_case(db, "Asha Rao", BORN, AMOUNT, DUE, LAST), NOW)
+    return SavedCall(db, add_case(db, "Asha Rao", AMOUNT, DUE, LAST), NOW)
 
 
 def test_one_sentence_can_carry_a_reason_and_a_choice(db):
     call = saved(db)
-    call.hear([H("yes"), H("date_of_birth", day=BORN)])
+    call.hear([H("yes")])
     assert call.call.step is Step.EXPLAIN
     say = call.hear([H("yes"), H("reason", detail="forgot"), H("pay_now")])
     assert say.intent == "confirm_link" and call.call.reason == "forgot"
@@ -52,7 +53,7 @@ def test_one_sentence_can_carry_a_reason_and_a_choice(db):
 
 def test_one_sentence_cannot_choose_and_confirm(db):
     call = saved(db)
-    call.hear([H("yes"), H("date_of_birth", day=BORN), H("pay_now")])
+    call.hear([H("yes"), H("pay_now")])
     assert call.call.step is Step.EXPLAIN                 # must hear the amount first
     call.hear([H("reason", detail="forgot"), H("pay_now"), H("yes")])
     assert call.call.step is Step.CONFIRM
@@ -71,15 +72,16 @@ class ScriptedAI:
         return Understood(turn, "scripted", 0)
 
 
-def test_ai_never_receives_policy_or_birth_date_before_verification(db):
-    ai = ScriptedAI([H("yes")], [H("unclear")], [H("date_of_birth", day=date(1990, 1, 1))])
+def test_ai_never_receives_policy_details_before_the_name_is_confirmed(db):
+    ai = ScriptedAI([H("question", detail="who_is_calling")], [H("unclear")], [H("yes")], [H("yes")])
     chat = Chat(db, ai)
     chat.new()
-    for words in ("yes", "tell me the amount", "1 Jan 1990"):
+    for words in ("who is this?", "tell me the amount", "yes, this is Asha", "clear"):
         chat.say(words)
-    sent = " ".join(ai.prompts)
-    for secret in ("12,500", "12500", "2027-01-16", "2027-02-15", "16 January", "15 February", "1990-05-14", "14 May"):
-        assert secret not in sent
+    before, after = " ".join(ai.prompts[:3]), ai.prompts[3]
+    for secret in ("12,500", "12500", "2027-01-16", "2027-02-15", "16 January", "15 February", "premium"):
+        assert secret not in before
+    assert "12,500" in after
 
 
 def test_model_outage_does_not_count_against_the_customer(db):
@@ -87,13 +89,13 @@ def test_model_outage_does_not_count_against_the_customer(db):
     chat.new()
     for _ in range(4):
         assert chat.say("yes")["step"] == "introduce"
-    assert chat.say("yes")["step"] == "verify"
+    assert chat.say("yes")["step"] == "explain"
 
 
-def test_asking_the_amount_again_repeats_it_only_after_verification(db):
+def test_asking_the_amount_again_repeats_it_only_after_the_name(db):
     call = saved(db)
-    assert not call.hear([H("yes"), H("question", detail="payment_details")]).facts
-    call.hear(H("date_of_birth", day=BORN))
+    assert call.hear(H("question", detail="payment_details")).intent == "cannot_discuss_yet"
+    call.hear(H("yes"))
     say = call.hear(H("question", detail="payment_details"))
     assert say.facts["last_date"] == LAST and call.call.step is Step.EXPLAIN
 
@@ -104,7 +106,7 @@ def understood(*meanings):
 
 def test_relative_is_asked_for_a_better_time_before_the_call_ends(db):
     for turn in ([form("no"), form("wrong_person")], [form("bad_time"), form("wrong_person")]):
-        call = SavedCall(db, add_case(db, "Asha Rao", BORN, AMOUNT, DUE, LAST), NOW)
+        call = SavedCall(db, add_case(db, "Asha Rao", AMOUNT, DUE, LAST), NOW)
         say = call.hear(understood(*turn, form("question", detail="what is this about")))
         assert say.intent.startswith("ask_better_time")
         assert call.call.step is Step.INTRODUCE
@@ -118,13 +120,13 @@ def test_better_time_given_straight_away_is_kept(db):
 
 def test_already_paid_is_asked_for_details_before_the_call_ends(db):
     call = saved(db)
-    call.hear([H("yes"), H("date_of_birth", day=BORN)])
+    call.hear([H("yes")])
     assert call.hear(understood(form("already_paid"), form("question", detail="why call"))).intent == "ask_payment_details"
 
 
 def test_changing_the_date_while_confirming(db):
     call = saved(db)
-    call.hear([H("yes"), H("date_of_birth", day=BORN)])
+    call.hear([H("yes")])
     call.hear(H("pay_by", day=date(2027, 2, 10)))
     say = call.hear(understood(form("no"), form("pay_by", day="2027-02-12")))
     assert say.intent == "confirm_date" and say.facts["pay_by"] == date(2027, 2, 12)
@@ -132,7 +134,7 @@ def test_changing_the_date_while_confirming(db):
 
 def explained(db):
     call = saved(db)
-    call.hear([H("yes"), H("date_of_birth", day=BORN)])
+    call.hear([H("yes")])
     return call
 
 
@@ -179,17 +181,58 @@ def test_payment_date_reaches_staff(db):
 
 def test_one_chatty_turn_does_not_use_up_both_tries(db):
     call = saved(db)
-    say = call.hear(understood(form("yes"), form("bad_time"), form("question", detail="who is calling")))
-    assert say.intent == "need_birth_date_first" and call.call.step is Step.VERIFY
-    assert call.hear([H("unclear"), H("question", detail="amount")]).intent == "need_birth_date_first"
+    assert call.hear([H("pay_now"), H("question", detail="amount")]).intent == "cannot_discuss_yet"
     assert call.hear(H("unclear")).intent == "use_official_number"
+    assert call.call.outcome == "name_not_confirmed"
 
 
 def test_busy_but_willing_carries_on(db):
     turn = {"meanings": [form("bad_time", when="2027-02-05T11:00"), form("yes")]}
+    assert saved(db).hear(to_heard(turn, NOW)).intent == "explain"
+
+
+@pytest.mark.parametrize("extra", ["no", "wrong_person", "bad_time"])
+def test_a_yes_with_a_but_does_not_confirm_the_name(db, extra):
+    for turn in ([H("yes"), H(extra)], [H(extra), H("yes")]):
+        call = SavedCall(db, add_case(db, "Asha Rao", AMOUNT, DUE, LAST), NOW)
+        assert call.hear(turn).intent.startswith("ask_better_time") and not call.call.name_confirmed
+
+
+def test_asking_who_is_calling_first_costs_nothing_and_reveals_nothing(db):
     call = saved(db)
-    assert call.hear(to_heard(turn, NOW)).intent == "ask_date_of_birth"
-    # If they then can't talk after all, ask for a better time.
-    assert call.hear(H("bad_time")).intent == "ask_better_time"
+    say = call.hear(H("question", detail="who_is_calling"))
+    assert "Example Life Insurance" in to_text(say) and "premium" not in to_text(say)
+    assert call.hear(H("unclear")).intent == "cannot_discuss_yet"
+    assert call.hear(H("yes")).intent == "explain"
+    assert call.hear(H("question", detail="who_is_calling")).intent == "approved_answer"
+
+
+def test_saying_already_paid_before_the_name_reveals_nothing(db):
+    assert saved(db).hear(H("already_paid")).intent == "cannot_discuss_yet"
+
+
+@pytest.mark.parametrize("topic", ["policy number", "nominee", "bank details"])
+def test_anything_beyond_the_reminder_goes_to_a_person(db, topic):
+    call = explained(db)
+    assert call.hear(H("question", detail=topic)).intent == "handover"
+    row = db.execute("SELECT reason, summary FROM staff_queue").fetchone()
+    assert topic in row["reason"] and "Name confirmed: yes" in row["summary"]
+
+
+def test_a_bad_time_is_accepted_after_the_details(db):
+    call = explained(db)
+    assert call.hear([H("yes"), H("bad_time")]).intent == "ask_better_time"
     call.hear(H("bad_time", when=datetime(2027, 2, 6, 17, tzinfo=INDIA)))
     assert call.call.outcome == "call_back_later" and call.call.call_back_at.hour == 17
+
+
+def test_a_customer_who_carries_on_after_a_bad_time_is_not_cut_off(db):
+    call = explained(db)
+    call.hear(H("bad_time"))
+    assert call.hear(H("reason", detail="forgot")).intent == "offer_options"
+
+
+def test_admitting_to_be_someone_else_locks_the_details_again(db):
+    call = explained(db)
+    assert call.hear(H("wrong_person")).intent == "ask_better_time_for_customer"
+    assert not call.call.name_confirmed and not call.call._facts

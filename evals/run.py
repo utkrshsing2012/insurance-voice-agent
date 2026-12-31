@@ -20,7 +20,7 @@ from pathlib import Path
 from premium_agent.call import Heard, Kind, Step
 from premium_agent.demo import earlier_missed_call
 from premium_agent.provider import AI, ModelUnavailable, Problem
-from premium_agent.scenarios import AMOUNT, BORN, DUE, LAST, NOW
+from premium_agent.scenarios import AMOUNT, DUE, LAST, NOW
 from premium_agent.store import SavedCall, add_case, connect, create_tables
 from premium_agent.understand import BY_CODE, Listener
 from premium_agent.wording import to_text
@@ -57,14 +57,14 @@ class Patient:
 
 def talk(db, agent_ai, customer_ai, number: int, run: int) -> dict:
     """One full call. Raises ModelUnavailable if a model can't be reached."""
-    case = add_case(db, "Asha Rao", BORN, AMOUNT, DUE, LAST)
+    case = add_case(db, "Asha Rao", AMOUNT, DUE, LAST)
     if SCENARIO[number].earlier_missed_promise:
         earlier_missed_call(db, case)
     call = SavedCall(db, case, NOW)
     turns, models, seconds = [], Counter(), []
 
     def agent_says(say):
-        turns.append({"speaker": "agent", "text": to_text(say), "intent": say.intent, "verified": call.call.verified})
+        turns.append({"speaker": "agent", "text": to_text(say), "intent": say.intent, "name_confirmed": call.call.name_confirmed})
 
     agent_says(call.start())
     for _ in range(MAX_TURNS):
@@ -94,7 +94,7 @@ def talk(db, agent_ai, customer_ai, number: int, run: int) -> dict:
         "customer": number, "run": run, "title": SCENARIO[number].title, "turns": turns,
         "models": dict(models), "seconds": seconds,
         "saved": {
-            "call": db.execute("SELECT step, verified, reason, outcome, next_step, call_back_at FROM calls WHERE id = %s",
+            "call": db.execute("SELECT step, name_confirmed, reason, outcome, next_step, call_back_at FROM calls WHERE id = %s",
                                (call.id,)).fetchone(),
             "case_status": rows("SELECT status FROM cases WHERE id = %s")[0]["status"],
             "promises": db.execute("SELECT pay_by, status FROM promises WHERE call_id = %s", (call.id,)).fetchall(),

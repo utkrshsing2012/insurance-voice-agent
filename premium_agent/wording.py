@@ -2,14 +2,12 @@
 from .call import Say
 
 LINES = {
-    "introduce": "Hello, I'm an AI assistant calling for Example Life Insurance. Am I speaking with {name}, and is now a good time?",
+    "introduce": "Hello, I'm an AI assistant calling for Example Life Insurance. Am I speaking with {name}?",
     "ask_better_time": "No problem. When would be a better time to call?",
     "ask_better_time_for_customer": "This is a personal call, so I can only discuss it with {name}. When would be a good time to reach them?",
-    "ask_date_of_birth": "Before I continue, please tell me your full date of birth.",
-    "ask_date_of_birth_again": "That doesn't match our records. Could you say your full date of birth once more?",
+    "who_is_calling": "I'm an AI assistant for Example Life Insurance, with a personal message for {name}. I can only share it with them. Am I speaking with {name}?",
     "cannot_discuss_yet": "I can only share details with {name}. Am I speaking with {name}?",
-    "need_birth_date_first": "I can only share details after I've confirmed who I'm speaking with. Please tell me your full date of birth.",
-    "use_official_number": "I couldn't confirm your identity, so I can't share anything on this call. Please contact Example Life Insurance on its official number. Goodbye.",
+    "use_official_number": "I couldn't confirm who I'm speaking with, so I can't share anything on this call. Please contact Example Life Insurance on its official number. Goodbye.",
     "explain": "Thank you. Your premium of ₹{amount_rupees:,} was due on {due_date:%-d %B}. The last date to pay is {last_date:%-d %B}. Is that clear?",
     "explain_simply": "You have ₹{amount_rupees:,} to pay by {last_date:%-d %B}. It was due on {due_date:%-d %B}. Is that clear?",
     "repeat_details": "It's ₹{amount_rupees:,}, which was due on {due_date:%-d %B}. The last date to pay is {last_date:%-d %B}. How would you like to go ahead?",
@@ -37,6 +35,7 @@ APPROVED_ANSWERS = {
     "what_is_a_lapse": "If the premium isn't paid before the grace period ends, the policy is treated as "
                        "discontinued. What happens to your cover and benefits then depends on your policy's "
                        "terms. Shall we look at how you could pay?",
+    "who_is_calling": "I'm an AI assistant calling for Example Life Insurance about your premium. How would you like to go ahead?",
 }
 
 

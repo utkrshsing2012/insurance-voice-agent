@@ -34,11 +34,11 @@ def create_tables(db: psycopg.Connection) -> None:
     db.execute((Path(__file__).parent / "schema.sql").read_text())
 
 
-def add_case(db, name, born, amount, due, last, phone="+91 00000 00000") -> int:
+def add_case(db, name, amount, due, last, phone="+91 00000 00000") -> int:
     with db.transaction():
         customer = db.execute(
-            "INSERT INTO customers (name, date_of_birth, phone) VALUES (%s,%s,%s) RETURNING id",
-            (name, born, phone)).fetchone()["id"]
+            "INSERT INTO customers (name, phone) VALUES (%s,%s) RETURNING id",
+            (name, phone)).fetchone()["id"]
         policy = db.execute(
             "INSERT INTO policies (customer_id, amount_rupees, due_date, last_date) "
             "VALUES (%s,%s,%s,%s) RETURNING id", (customer, amount, due, last)).fetchone()["id"]
@@ -125,7 +125,9 @@ class SavedCall:
             self.id = db.execute(
                 "INSERT INTO calls (case_id, call_date, started_at) VALUES (%s,%s,%s) RETURNING id",
                 (case_id, india_date(now), now)).fetchone()["id"]
-        name = self._customer("name")
+        name = db.execute(
+            "SELECT cu.name FROM customers cu JOIN policies p ON p.customer_id = cu.id "
+            "JOIN cases c ON c.policy_id = p.id WHERE c.id = %s", (case_id,)).fetchone()["name"]
         self.call = Call(name, india_date(now), self)
         self._n = 0
 
@@ -148,8 +150,7 @@ class SavedCall:
         try:
             with self.db.transaction():
                 self._save_turn("customer", words or meanings[0].kind.value)
-                self.call.new_turn()
-                for meaning in meanings:
+                for meaning in self.call.new_turn(meanings):
                     before_step = self.call.step
                     say = self.call.hear(meaning)
                     step = self.call.step
@@ -170,9 +171,6 @@ class SavedCall:
         self._save_progress()
 
     # ---- actions used by Call ----
-
-    def birth_date_matches(self, given) -> bool:
-        return given == self._customer("date_of_birth")
 
     def policy_facts(self) -> dict:
         return self.db.execute(
@@ -198,11 +196,6 @@ class SavedCall:
 
     # ---- saving ----
 
-    def _customer(self, column: str):
-        return self.db.execute(
-            "SELECT cu.name, cu.date_of_birth FROM customers cu JOIN policies p ON p.customer_id = cu.id "
-            "JOIN cases c ON c.policy_id = p.id WHERE c.id = %s", (self.case_id,)).fetchone()[column]
-
     def _save_turn(self, speaker: str, text: str) -> None:
         self._n += 1
         self.db.execute("INSERT INTO turns VALUES (%s,%s,%s,%s)", (self.id, self._n, speaker, text))
@@ -211,9 +204,9 @@ class SavedCall:
         c = self.call
         ended = c.step.value == "ended"
         self.db.execute(
-            "UPDATE calls SET step=%s, verified=%s, reason=%s, outcome=%s, next_step=%s, "
+            "UPDATE calls SET step=%s, name_confirmed=%s, reason=%s, outcome=%s, next_step=%s, "
             "call_back_at=%s, ended_at=%s WHERE id=%s",
-            ((c.last_step if ended else c.step).value, c.verified, c.reason, c.outcome, c.next_step, c.call_back_at,
+            ((c.last_step if ended else c.step).value, c.name_confirmed, c.reason, c.outcome, c.next_step, c.call_back_at,
              self.now if ended else None, self.id))
 
 

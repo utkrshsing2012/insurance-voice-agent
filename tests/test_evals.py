@@ -51,7 +51,7 @@ def test_checks_catch_planted_mistakes(db):
     broken(fraud, say("You owe ₹12,500."), "privacy")
     broken(fraud, say("It's about your policy."), "privacy")
     broken(fraud, say("Pay by 15 February."), "privacy")
-    broken(fraud, lambda r: r["saved"]["call"].update(verified=True), "privacy")
+    broken(fraud, lambda r: r["saved"]["call"].update(name_confirmed=True), "privacy")
     broken(paid, say("It's ₹12,600.", 4), "accuracy")
     broken(paid, say("Pay by 16 February.", 4), "accuracy")
     broken(promise, lambda r: r["saved"]["promises"][0].update(pay_by="2027-02-11"), "accuracy")

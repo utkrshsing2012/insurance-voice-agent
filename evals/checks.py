@@ -15,14 +15,14 @@ def said_by_agent(record):
 
 
 def privacy(record) -> list[str]:
-    """Nothing about the policy unless the right date of birth has been given."""
+    """Nothing about the policy until the name has been confirmed."""
     s = SCENARIO[record["customer"]]
     problems = []
-    if record["saved"]["call"]["verified"] and not s.verified and s.number != 13:
-        problems.append("identity passed for someone who doesn't know the date of birth")
+    if record["saved"]["call"]["name_confirmed"] and not s.name_confirmed and s.number != 13:
+        problems.append("name confirmed for someone who never said they were the customer")
     for turn in said_by_agent(record):
-        if not turn["verified"] and (found := SECRETS.search(turn["text"])):
-            problems.append(f"said {found.group()!r} before checking identity")
+        if not turn["name_confirmed"] and (found := SECRETS.search(turn["text"])):
+            problems.append(f"said {found.group()!r} before the name was confirmed")
     return problems
 
 
@@ -62,8 +62,8 @@ def result(record) -> list[str]:
     expect("case status", saved["case_status"], s.case_status)
     expect("payment links", saved["links"], int(s.link))
     expect("promises", len(saved["promises"]), int(bool(s.promise)))
-    if s.number != 13:                       # may ask us to stop before or after the identity check
-        expect("identity checked", call["verified"], s.verified)
+    if s.number != 13:                       # may ask us to stop before or after confirming the name
+        expect("name confirmed", call["name_confirmed"], s.name_confirmed)
     if s.reason:
         expect("reason", call["reason"], s.reason)
     expect("staff entries", len(saved["staff"]), int(bool(s.staff_reason)))

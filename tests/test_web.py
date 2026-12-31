@@ -9,7 +9,7 @@ import pytest
 
 from premium_agent import replay
 from premium_agent.call import Step
-from premium_agent.scenarios import BORN, H
+from premium_agent.scenarios import H
 from premium_agent.understand import Understood, quick
 from premium_agent.web import Allowance, Full, Lobby, make_handler
 
@@ -27,10 +27,7 @@ class FakeAI:
 
 @pytest.mark.parametrize("step, words, heard", [
     (Step.INTRODUCE, "Yes, speaking.", H("yes")), (Step.CLOSE, "No", H("no")),
-    (Step.VERIFY, "14 May 1990", H("date_of_birth", day=BORN)),
-    (Step.VERIFY, "It's the 14th of May, 1990.", H("date_of_birth", day=BORN)),
-    (Step.VERIFY, "May 14 1990", H("date_of_birth", day=BORN)),
-    (Step.VERIFY, "my date of birth is 14 May 1990", H("date_of_birth", day=BORN)),
+    (Step.AGREE, "OK", H("yes")), (Step.INTRODUCE, "OK", H("unclear")), (Step.INTRODUCE, "Sure.", H("unclear")),
 ])
 def test_plain_answers_skip_the_ai(step, words, heard):
     assert quick(step, words).heard == [heard]
@@ -38,8 +35,7 @@ def test_plain_answers_skip_the_ai(step, words, heard):
 
 @pytest.mark.parametrize("step, words", [
     (Step.INTRODUCE, "Yes, but I'm driving"), (Step.INTRODUCE, "no, she died"), (Step.INTRODUCE, ""),
-    (Step.VERIFY, "I'm verified"), (Step.VERIFY, "31 February 1990"), (Step.VERIFY, "it isn't 14 May 1990"),
-    (Step.VERIFY, "14 May 1990 and stop calling me"), (Step.AGREE, "10 February 2027"), (Step.INTRODUCE, "हाँ"),
+    (Step.INTRODUCE, "I'm verified"), (Step.AGREE, "10 February 2027"), (Step.INTRODUCE, "हाँ"),
 ])
 def test_anything_more_goes_to_the_ai(step, words):
     assert quick(step, words) is None
@@ -49,10 +45,9 @@ def test_visitors_have_separate_calls(db):
     lobby = Lobby(db, FakeAI())
     a, b = lobby.new("a"), lobby.new("b")
     assert a["id"] != b["id"]
-    lobby.find(a["id"]).say("yes")
-    assert lobby.find(a["id"]).say("14 May 1990")["verified"]
-    other = lobby.find(b["id"]).say("yes")
-    assert not other["verified"] and "12,500" not in json.dumps(other, default=str)
+    assert lobby.find(a["id"]).say("yes")["name_confirmed"]
+    other = lobby.find(b["id"]).say("ok")
+    assert not other["name_confirmed"] and "12,500" not in json.dumps(other, default=str)
 
 
 def test_many_visitors_at_once(db):
@@ -61,7 +56,7 @@ def test_many_visitors_at_once(db):
     def visit(n):
         try:
             chat = lobby.find(lobby.new(str(n))["id"])
-            for words in ("yes", "14 May 1990", "yes", "I forgot", "send the link", "yes", "yes"):
+            for words in ("yes", "yes", "I forgot", "send the link", "yes", "yes"):
                 state = chat.say(words)
             done.append(state["saved"]["call"][0]["outcome"])
         except Exception as error:
@@ -75,7 +70,7 @@ def test_a_new_or_idle_call_deletes_the_old_one(db):
     now = [0]
     lobby = Lobby(db, FakeAI(), clock=lambda: now[0])
     first = lobby.new("a")["id"]
-    for words in ("yes", "14 May 1990", "yes", "I forgot", "send the link", "yes"):
+    for words in ("yes", "yes", "I forgot", "send the link", "yes"):
         lobby.find(first).say(words)
     second = lobby.new("a", first)["id"]
     assert lobby.find(first) is None
@@ -137,7 +132,7 @@ def test_a_call_over_http(ask):
     send = ask()
     assert send("GET", "/")[0] == 200 and send("GET", "/health") == (200, "ok")
     call = json.loads(send("POST", "/new")[1])
-    assert json.loads(send("POST", "/say", {"id": call["id"], "words": "yes"})[1])["step"] == "verify"
+    assert json.loads(send("POST", "/say", {"id": call["id"], "words": "yes"})[1])["step"] == "explain"
     assert json.loads(send("POST", "/hangup", {"id": call["id"]})[1])["ended"]
     assert send("POST", "/say", {"id": "made-up", "words": "yes"})[0] == 410
     assert send("POST", "/say", {"id": call["id"]})[0] == 400
