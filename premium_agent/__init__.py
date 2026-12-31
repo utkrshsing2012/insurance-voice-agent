@@ -1,1 +1,1 @@
-"""Overdue premium agent, part 1: data, rules and call control. No AI yet."""
+"""Insurance Voice Agent. First use case: missed premiums."""
