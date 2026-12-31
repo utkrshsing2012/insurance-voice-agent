@@ -32,6 +32,7 @@ ol{list-style:none;display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0}li{pad
 <script>/*CALLS*/</script><script>
 const $=i=>document.getElementById(i),steps=["introduce","explain","ask_why","agree","confirm","close","ended"];
 const replay=typeof CALLS!=="undefined",SR=window.SpeechRecognition||window.webkitSpeechRecognition,synth=window.speechSynthesis;
+const SPEED=1;        // how fast the recorded voice plays: 1 is as recorded, 1.15 is 15% faster
 const label=s=>s.replaceAll("_"," ");
 let id="",started=false,busy=false,over=true,mode="idle",run=0,rec=null,micOff=!SR,wantTalk=true,stoppedAt=0;
 
@@ -52,7 +53,27 @@ function show(s){over=s.ended;if(s.id)id=s.id;if(s.reply)add("",s.reply);if(s.no
   list($("sav"),Object.entries(s.saved).flatMap(([k,r])=>r.map(x=>[k,flat(x)])));if(s.ended)add("note","Call ended")}
 
 // ---- speaking ----
-function hush(){run++;if(synth)synth.cancel();if(rec){const r=rec;rec=null;r.abort()}for(const m of document.querySelectorAll(".live"))m.remove();mode="idle"}
+// One player for everything: browsers only let a page make sound later if the same player was started by a press.
+const player=new Audio();let stopClips=null;
+const four=n=>String.fromCharCode(n&255,n>>8&255,0,0);
+const SILENCE="data:audio/wav;base64,"+btoa("RIFF"+four(836)+"WAVEfmt "+four(16)+"\x01\0\x01\0"+four(8000)+four(8000)+"\x01\0\x08\0data"+four(800)+"\x80".repeat(800));   // a tenth of a second
+function unlock(){player.src=SILENCE;player.play().catch(()=>{})}
+function started_speaking(){if(stoppedAt){const s=((performance.now()-stoppedAt)/1000).toFixed(1);stoppedAt=0;if(!replay)$("status").textContent="Answered "+s+" s after hearing you"}}
+// Plays the recorded sentences in order. Gives false if they can't be played, so the browser's voice can take over.
+function playClips(names){return new Promise(done=>{
+  let i=0,timer=0;const finish=ok=>{clearTimeout(timer);player.onended=player.onerror=player.onplaying=null;stopClips=null;done(ok)};
+  stopClips=()=>{finish(true);player.pause()};
+  const next=()=>{if(i===names.length)return finish(true);
+    player.src="voice/"+names[i++];player.playbackRate=player.defaultPlaybackRate=SPEED;
+    clearTimeout(timer);timer=setTimeout(()=>finish(i>1),15000);
+    player.play().catch(()=>stopClips&&finish(i>1))};
+  player.onended=next;player.onerror=()=>finish(i>1);player.onplaying=started_speaking;
+  for(const n of names.slice(1))fetch("voice/"+n).catch(()=>{});      // ready before they are needed
+  next()})}
+async function speakReply(s){const mine=run;
+  if($("sound").checked&&s.voice?.length&&(await playClips(s.voice)||mine!==run))return;
+  return speak(s.reply)}
+function hush(){run++;if(synth)synth.cancel();if(stopClips)stopClips();if(rec){const r=rec;rec=null;r.abort()}for(const m of document.querySelectorAll(".live"))m.remove();mode="idle"}
 function voice(second){const all=synth.getVoices().filter(v=>v.lang.startsWith("en"));const near=all.filter(v=>/^en[-_]IN/.test(v.lang));
   const best=[...near,...all.filter(v=>v.default),...all.filter(v=>/^en[-_](GB|US)/.test(v.lang))];return second?best.find(v=>v.name!==best[0].name):best[0]}
 function speak(text,second){return new Promise(done=>{
@@ -60,7 +81,7 @@ function speak(text,second){return new Promise(done=>{
   const u=new SpeechSynthesisUtterance(text.replace(/₹([\d,]*\d)/g,"$1 rupees")),v=voice(second);if(v)u.voice=v;u.lang=v?v.lang:"en-IN";if(second)u.pitch=1.25;
   // Some browsers never report the end, so don't wait for ever.
   let limit=setTimeout(done,5000+text.length*110);
-  u.onstart=()=>{if(stoppedAt&&!second){const s=((performance.now()-stoppedAt)/1000).toFixed(1);stoppedAt=0;if(!replay)$("status").textContent="Answered "+s+" s after hearing you"}};
+  u.onstart=()=>{if(!second)started_speaking()};
   u.onend=u.onerror=()=>{clearTimeout(limit);done()};speak.now=u;synth.speak(u)})}
 
 // ---- listening ----
@@ -81,7 +102,7 @@ function listen(){
 
 // ---- the call ----
 async function answer(s){show(s);lock();if(!s.reply)return;
-  const mine=run;mode="speaking";lock();await speak(s.reply);if(mine!==run)return;mode="idle";lock();
+  const mine=run;mode="speaking";lock();await speakReply(s);if(mine!==run)return;mode="idle";lock();
   if(!over&&wantTalk&&!micOff)listen();else if(!over)$("w").focus()}
 async function post(path,body={}){hush();const mine=run;busy=true;lock();let s=null;
   try{const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,...body})});
@@ -91,20 +112,20 @@ async function post(path,body={}){hush();const mine=run;busy=true;lock();let s=n
   catch{add("note","Something went wrong. Check your connection, then try again.")}
   busy=false;lock();if(s&&mine===run)await answer(s)}
 function say(words){add("me",words);$("status").textContent="";return post("/say",{words})}
-function fresh(){started=true;stoppedAt=0;$("log").replaceChildren();$("und").replaceChildren();$("status").textContent="";if(synth)synth.getVoices();post("/new")}
+function fresh(){unlock();started=true;stoppedAt=0;$("log").replaceChildren();$("und").replaceChildren();$("status").textContent="";if(synth)synth.getVoices();post("/new")}
 $("f").onsubmit=e=>{e.preventDefault();const t=$("w").value.trim();if(!t||busy||over)return;wantTalk=false;$("w").value="";hush();stoppedAt=performance.now();say(t)};
 $("talk").onclick=()=>{if(!started||over){wantTalk=true;return fresh()}
   if(mode==="listening")return rec.stop();
   hush();if(micOff){lock();$("w").focus();return}wantTalk=true;listen()};
 $("new").onclick=()=>replay?start():fresh();$("hang").onclick=()=>replay?finish():post("/hangup");
-$("sound").onchange=()=>{if(!$("sound").checked&&synth)synth.cancel()};
-addEventListener("pagehide",()=>{if(synth)synth.cancel()});
+$("sound").onchange=()=>{if(!$("sound").checked){if(synth)synth.cancel();if(stopClips)stopClips()}};
+addEventListener("pagehide",()=>{if(synth)synth.cancel();if(stopClips)stopClips()});
 
 // ---- recorded calls, for the version with no server ----
 function finish(){hush();$("play").disabled=false;$("hang").disabled=true}
-async function start(){finish();const mine=run,call=CALLS[$("calls").value];$("log").replaceChildren();$("und").replaceChildren();$("play").disabled=true;$("hang").disabled=false;
+async function start(){finish();unlock();const mine=run,call=CALLS[$("calls").value];$("log").replaceChildren();$("und").replaceChildren();$("play").disabled=true;$("hang").disabled=false;
   for(const t of call.turns){if(t.customer){add("me",t.customer);if(!t.customer.startsWith("("))await speak(t.customer,true);if(mine!==run)return}
-    show(t.state);if(t.state.reply)await speak(t.state.reply);if(mine!==run)return;await new Promise(r=>setTimeout(r,350));if(mine!==run)return}
+    show(t.state);if(t.state.reply)await speakReply(t.state);if(mine!==run)return;await new Promise(r=>setTimeout(r,350));if(mine!==run)return}
   finish()}
 if(replay){$("live").hidden=$("privacy").hidden=$("tips").hidden=true;$("pick").hidden=false;$("who").textContent="The customer";$("undh").textContent="What it means";$("new").textContent="Play again";$("hang").textContent="Stop";$("hang").disabled=true;
   $("intro").innerHTML='Choose a customer and listen to the call. The customer lines and their meanings are scripted. The replies, steps and saved results were recorded from the real rules and database. <a href="https://github.com/utkrshsing2012/insurance-voice-agent">Get the code</a> to talk to it yourself.';

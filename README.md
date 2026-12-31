@@ -67,6 +67,7 @@ A test plays 20,000 random conversations and checks that none of them breaks a r
 | `provider.py` | The only file that talks to an AI provider |
 | `web.py`, `page.html` | Talking or typing in the browser |
 | `replay.py` | Builds the recorded calls in `docs/` |
+| `voice.py`, `record_voice.py` | The recorded voice: finding clips, and making them |
 | `evals/` | Model comparison, AI customers, code checks, LLM judge and hand grading |
 
 ## Run it
@@ -144,6 +145,17 @@ after about 15 idle minutes. AI replies are limited to 60 per visitor and
 visit can take about a minute.
 
 After changing the rules, wording or page, update the recorded calls with `.venv/bin/python -m premium_agent.replay`.
+
+## The agent's voice
+
+Everything the agent says is a fixed sentence, so each one was recorded once with a natural AI voice (Google's
+"Sulafat") and is played from `docs/voice`. Nothing is generated during a call. If a recording is missing, that reply
+uses the browser's own voice. To change the speed, edit `SPEED` in `page.html`.
+
+The recordings match the made-up customer. Real names, amounts and dates would need a live speech service.
+
+After changing the wording, run `.venv/bin/python -m premium_agent.record_voice` on a Mac, with a Google key in
+`VOICE_KEY`. The free limit is 10 requests a day, at about 8 sentences each.
 
 ## Making it feel quick
 

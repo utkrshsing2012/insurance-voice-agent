@@ -5,5 +5,6 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY premium_agent premium_agent
+COPY docs/voice docs/voice
 USER app
 CMD ["python", "-m", "premium_agent.web"]

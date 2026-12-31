@@ -116,12 +116,12 @@ def ask(db):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)
 
-        def send(method, path, body=None, **headers):
+        def send(method, path, body=None, raw=False, **headers):
             link = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
             headers = {"Host": public_host or f"localhost:{port}"} | headers
             link.request(method, path, body if isinstance(body, str) else json.dumps(body or {}), headers)
             reply = link.getresponse()
-            return reply.status, reply.read().decode()
+            return reply.status, reply.read() if raw else reply.read().decode()
         return send
     yield start
     for server in servers:
