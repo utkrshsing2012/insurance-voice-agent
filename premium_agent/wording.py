@@ -39,6 +39,9 @@ APPROVED_ANSWERS = {
 }
 
 
+# Said when the AI is briefly unavailable. The call itself hasn't changed.
+SAY_AGAIN = "Sorry, I didn't catch that. Could you say it again?"
+
 # Said before repeating a question. They must fit any step, so they mention nothing about the policy.
 OPENINGS = {
     "sorry": "I'm sorry about how I sounded.",

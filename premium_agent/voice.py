@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .call import Say
 from .scenarios import AMOUNT, DUE, LAST, TODAY
-from .wording import APPROVED_ANSWERS, LINES, OPENINGS, to_text
+from .wording import APPROVED_ANSWERS, LINES, OPENINGS, SAY_AGAIN, to_text
 
 FOLDER = Path(__file__).resolve().parent.parent / "docs" / "voice"      # also served by the online demo
 
@@ -36,4 +36,5 @@ def everything() -> list[str]:
     says = [(intent, facts | {"pay_by": day}) for intent in LINES for day in days]
     says += [("approved_answer", {"topic": topic}) for topic in APPROVED_ANSWERS]
     texts = [to_text(Say(intent, f, opening)) for intent, f in says for opening in ("", *OPENINGS)]
+    texts.append(SAY_AGAIN)
     return list(dict.fromkeys(s for text in texts for s in sentences(text)))

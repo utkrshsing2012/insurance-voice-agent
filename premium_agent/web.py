@@ -23,7 +23,7 @@ from .provider import AI, ModelUnavailable, Problem
 from .store import SavedCall, add_case, connect, create_tables
 from .understand import Listener, quick
 from .voice import FOLDER, recordings
-from .wording import to_text
+from .wording import SAY_AGAIN, to_text
 
 PORT = 8321
 PAGE = Path(__file__).with_name("page.html")
@@ -61,7 +61,7 @@ class Chat:
                 got = self.ai.understand(self.call.call.step, self.last, words, NOW)
             except ModelUnavailable as error:
                 soon = error.problem in (Problem.FAULT, Problem.MINUTE)     # otherwise asking again is pointless
-                state = self.locked_state("Sorry, I didn't catch that. Could you say it again?" if soon else None,
+                state = self.locked_state(SAY_AGAIN if soon else None,
                                           note=f"The AI is unavailable. {error}. Nothing in the call was changed.")
                 return state | {"show_recordings": True}
             with self.db_lock:
