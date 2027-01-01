@@ -155,7 +155,7 @@ uses the browser's own voice. To change the speed, edit `SPEED` in `page.html`.
 The recordings match the made-up customer. Real names, amounts and dates would need a live speech service.
 
 After changing the wording, run `.venv/bin/python -m premium_agent.record_voice` on a Mac, with a Google key in
-`VOICE_KEY`. The free limit is 10 requests a day, at about 8 sentences each.
+`VOICE_KEY`. The free limit is 10 requests a day, at about 7 sentences each.
 
 ## Making it feel quick
 

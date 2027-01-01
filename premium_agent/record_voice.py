@@ -23,9 +23,10 @@ from .voice import FOLDER, everything, file_name
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 SPEAKER, LISTENER, VOICE = "gemini-2.5-flash-preview-tts", "gemini-3.1-flash-lite", "Sulafat"
 STYLE = ("Say warmly and calmly, in an Indian English accent. Read each line below as a separate sentence, "
-         "with three seconds of complete silence between lines:\n\n")
+         "with a one second pause between lines:\n\n")
 RATE, STEP = 24000, 240                      # samples a second; sound is checked 10 ms at a time
-BATCH = 8
+BATCH = 7
+TAKES = FOLDER.parents[1] / ".voice-takes"    # the uncut recordings; not in git
 
 
 def spoken(sentence: str) -> str:
@@ -55,10 +56,10 @@ def record(lines: list[str]) -> array.array:
 
 def cut(sound: array.array, pause: int = 30) -> list[tuple[int, int]]:
     """Find the stretches of speech between pauses of at least 0.3 seconds."""
-    loud = [i for i in range(len(sound) // STEP) if max(map(abs, sound[i * STEP:(i + 1) * STEP])) > 350]
+    loud = [i for i in range(len(sound) // STEP) if max(map(abs, sound[i * STEP:(i + 1) * STEP])) > 1000]
     starts = [b for a, b in zip([-pause, *loud], loud) if b - a >= pause]
     ends = [a for a, b in zip(loud, [*loud[1:], loud[-1] + pause]) if b - a >= pause]
-    return list(zip(starts, ends))
+    return [(a, b) for a, b in zip(starts, ends) if b - a >= 25]      # shorter is a click, not a word
 
 
 def match(lines: list[str], words: list[str]) -> dict[str, tuple[int, int]]:
@@ -89,17 +90,22 @@ def heard(clips: list[Path]) -> list[str]:
 
 def sounds_right(line: str, path: Path, seconds: float) -> bool:
     """Check a clip by itself. Heard among others, a cut-off sentence can be "completed" by guessing."""
-    return len(spoken(line)) / seconds < 21 and plain(" ".join(heard([path]))) == plain(line)
+    if len(spoken(line)) / seconds >= 21:        # far faster than anyone talks, so some of it is missing
+        return False
+    return any(plain(" ".join(heard([path]))) == plain(line) for _ in range(3))      # it sometimes mishears
 
 
 def plain(text: str) -> str:
-    text = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", spoken(text).lower().replace(",", "").replace("i am", "i'm"))
+    text = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", spoken(text).lower().replace(",", "").replace("i am ", "i'm ").replace("you will ", "you'll "))
     return " ".join(re.findall(r"[a-z0-9]+", text.replace("'", "").replace("’", "")))
 
 
 def batch(lines: list[str]) -> str:
     try:
-        return keep(lines, record(lines))
+        sound = record(lines)
+        TAKES.mkdir(exist_ok=True)               # requests are scarce, so never lose what one gave us
+        write_wav(TAKES / f"{file_name(lines[0])[:-4]}-{time.time():.0f}.wav", sound)
+        return keep(lines, sound)
     except (RuntimeError, httpx.HTTPError, KeyError, IndexError, ValueError) as error:
         return f"0 of {len(lines)} kept: {error or type(error).__name__}"
 
@@ -112,8 +118,8 @@ def keep(lines: list[str], sound: array.array) -> str:
         for path, (a, b) in zip(files, stretches):
             write_wav(path, sound[max(0, a - 6) * STEP:(b + 18) * STEP])
         words = heard(files)
-        if len(words) != len(files):
-            raise ValueError("the check returned the wrong number of clips")
+        if len(words) != len(files):             # it skipped or split one, so ask about each alone
+            words = [" ".join(heard([f])) for f in files]
         found = match(lines, words)
         for line, (first, last) in list(found.items()):
             path = Path(folder) / "sentence.wav"
@@ -133,10 +139,15 @@ def main():
         raise SystemExit("Missing setting: VOICE_KEY. Add a Google key to the .env file.")
     FOLDER.mkdir(exist_ok=True)
     wanted = everything()
+    for take in TAKES.glob("*.wav"):             # look again in audio we already have, before asking for more
+        with wave.open(str(take)) as f:
+            sound = array.array("h", f.readframes(f.getnframes()))
+        print(f"{take.name}: {keep([s for s in wanted if not (FOLDER / file_name(s)).exists()], sound)}", flush=True)
+        take.unlink()
     for old in {p.name for p in FOLDER.glob("*.m4a")} - {file_name(s) for s in wanted}:
         (FOLDER / old).unlink()              # the wording changed, so this can never be played
     missing = [s for s in wanted if not (FOLDER / file_name(s)).exists()]
-    with ThreadPoolExecutor(3) as pool:
+    with ThreadPoolExecutor(2) as pool:
         for result in pool.map(batch, [missing[i:i + BATCH] for i in range(0, len(missing), BATCH)]):
             print(result, flush=True)
     left = sum(not (FOLDER / file_name(s)).exists() for s in wanted)
