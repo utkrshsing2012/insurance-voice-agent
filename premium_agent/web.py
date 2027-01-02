@@ -5,6 +5,7 @@ people in, and turns on the limits that protect the free AI allowance.
 """
 import json
 import os
+import re
 import secrets
 import signal
 import sys
@@ -21,12 +22,13 @@ from .scenarios import AMOUNT, DUE, LAST, NOW
 from .provider import AI, ModelUnavailable, Problem
 from .store import SavedCall, add_case, connect, create_tables
 from .understand import Listener, quick
-from .wording import to_text
+from .voice import FOLDER, recordings
+from .wording import SAY_AGAIN, to_text
 
 PORT = 8321
 PAGE = Path(__file__).with_name("page.html")
 HEADERS = {
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+    "Content-Security-Policy": "default-src 'none'; media-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
                                "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "same-origin",
@@ -59,7 +61,7 @@ class Chat:
                 got = self.ai.understand(self.call.call.step, self.last, words, NOW)
             except ModelUnavailable as error:
                 soon = error.problem in (Problem.FAULT, Problem.MINUTE)     # otherwise asking again is pointless
-                state = self.locked_state("Sorry, I didn't catch that. Could you say it again?" if soon else None,
+                state = self.locked_state(SAY_AGAIN if soon else None,
                                           note=f"The AI is unavailable. {error}. Nothing in the call was changed.")
                 return state | {"show_recordings": True}
             with self.db_lock:
@@ -97,7 +99,7 @@ class Chat:
                                    (self.case,)).fetchall()
         c = self.call.call if self.call else None
         return {
-            "reply": reply, "note": note,
+            "reply": reply, "voice": recordings(reply), "note": note,
             "step": c.step.value if c else None, "name_confirmed": bool(c and c.name_confirmed),
             "ended": not c or c.step is Step.ENDED,
             "understood": [{k: str(v) for k, v in vars(h).items() if v} | {"kind": h.kind.value}
@@ -192,12 +194,14 @@ def make_handler(lobby: Lobby, port: int, public_host: str = ""):
     if public_host:
         hosts, origins = {public_host}, {f"https://{public_host}"}
 
+    clips = {f"/voice/{p.name}": p for p in FOLDER.glob("*.m4a")}      # only these exact files are served
+
     class Handler(BaseHTTPRequestHandler):
         timeout = 20                                 # drop connections that stall
 
-        def send(self, status, kind, body: bytes):
+        def send(self, status, kind, body: bytes, **extra):
             self.send_response(status)
-            for name, value in {"Content-Type": kind, "Content-Length": str(len(body)), **HEADERS}.items():
+            for name, value in ({"Content-Type": kind, "Content-Length": str(len(body))} | HEADERS | extra).items():
                 self.send_header(name, value)
             self.end_headers()
             self.wfile.write(body)
@@ -220,9 +224,23 @@ def make_handler(lobby: Lobby, port: int, public_host: str = ""):
                 except Exception:
                     ok = False
                 return self.send(200 if ok else 503, "text/plain", b"ok" if ok else b"down")
+            if self.allowed() and self.path in clips:
+                return self.send_clip(clips[self.path])
             if not self.allowed() or self.path != "/":
                 return self.send(404, "text/plain", b"not found")
             self.send(200, "text/html; charset=utf-8", PAGE.read_bytes())
+
+        def send_clip(self, path: Path):
+            """Safari asks for sound in parts, and won't play it from a server that can't do that."""
+            body, always = path.read_bytes(), {"Accept-Ranges": "bytes", "Cache-Control": "max-age=86400"}
+            part = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+            if not part:
+                return self.send(200, "audio/mp4", body, **always)
+            first, last = int(part[1]), min(int(part[2] or len(body)), len(body) - 1)
+            if first > last:
+                return self.send(416, "text/plain", b"no such part")
+            self.send(206, "audio/mp4", body[first:last + 1],
+                      **always, **{"Content-Range": f"bytes {first}-{last}/{len(body)}"})
 
         def do_POST(self):
             if not self.allowed():

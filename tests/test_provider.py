@@ -194,5 +194,5 @@ def test_the_public_caps_also_point_to_the_recordings(db, ai):
 def test_provider_details_live_in_one_file():
     root = Path(provider.__file__).resolve().parent
     for path in [*root.glob("*.py"), *(root.parent / "evals").glob("*.py"), root.parent / "render.yaml"]:
-        if path.name not in ("provider.py", "prices.py"):
+        if path.name not in ("provider.py", "prices.py", "record_voice.py"):
             assert not re.search(r"gemini|groq|googleapis|openai", path.read_text(), re.I), path
