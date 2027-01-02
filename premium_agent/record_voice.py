@@ -35,7 +35,7 @@ def spoken(sentence: str) -> str:
 
 def ask(model: str, body: dict) -> dict:
     for wait in (20, 40, 0):
-        reply = httpx.post(URL.format(model), json=body, headers={"x-goog-api-key": setting("VOICE_KEY")}, timeout=90)
+        reply = httpx.post(URL.format(model), json=body, headers={"x-goog-api-key": setting("VOICE_KEY")}, timeout=60)
         if reply.status_code != 429 or "PerDay" in reply.text:
             break
         time.sleep(wait)                     # too many requests this minute
@@ -142,7 +142,10 @@ def main():
     for take in TAKES.glob("*.wav"):             # look again in audio we already have, before asking for more
         with wave.open(str(take)) as f:
             sound = array.array("h", f.readframes(f.getnframes()))
-        print(f"{take.name}: {keep([s for s in wanted if not (FOLDER / file_name(s)).exists()], sound)}", flush=True)
+        try:
+            print(f"{take.name}: {keep([s for s in wanted if not (FOLDER / file_name(s)).exists()], sound)}", flush=True)
+        except (RuntimeError, httpx.HTTPError) as error:
+            raise SystemExit(f"Stopped: {error or type(error).__name__}. Saved audio is kept, so run it again later.")
         take.unlink()
     for old in {p.name for p in FOLDER.glob("*.m4a")} - {file_name(s) for s in wanted}:
         (FOLDER / old).unlink()              # the wording changed, so this can never be played
